@@ -1,0 +1,77 @@
+import { configuredSessionApi } from './apiSession.ts';
+import { ApiError, apiObject, type ApiRequest } from './apiTransport.ts';
+
+export const bookingStatus = {
+  held: 'Awaiting provider',
+  accepted: 'Provider accepted',
+  agreed: 'Quote accepted',
+  rejected: 'Provider declined',
+  expired: 'Hold expired',
+  cancelled: 'Cancelled',
+} as const;
+export type BookingState = keyof typeof bookingStatus;
+export type BookingSummary = {
+  id: string;
+  customerId: string;
+  kind: 'gig' | 'rental';
+  title: string;
+  state: BookingState;
+  startsAt: string;
+  endsAt: string;
+  holdExpiresAt: string;
+  subtotalMinor: number | null;
+  quantity: number;
+};
+export type Journey = {
+  agreed: boolean;
+  advancePaid: boolean;
+  cancelledAt: string | null;
+  checkedInAt: string | null;
+  reportedAt: string | null;
+  verifiedAt: string | null;
+  overtimePending: boolean;
+};
+
+const invalid = () => new ApiError(0, 'INVALID_API_RESPONSE', 'StageLink returned an unexpected booking response.');
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const isId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);
+const isDate = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+function booking(value: unknown): BookingSummary {
+  const row = apiObject(value);
+  const snapshot = apiObject(row.snapshot);
+  const amount = snapshot.subtotalMinor;
+  const quantity = snapshot.quantity;
+  if (!isId(row.id) || !isId(row.customerId) ||
+      (row.targetKind !== 'gig' && row.targetKind !== 'rental') ||
+      typeof row.state !== 'string' || !Object.prototype.hasOwnProperty.call(bookingStatus, row.state) ||
+      !isDate(row.startsAt) || !isDate(row.endsAt) || !isDate(row.holdExpiresAt) ||
+      typeof snapshot.title !== 'string' || !snapshot.title.trim() || snapshot.currency !== 'LKR' ||
+      (amount !== null && (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0)) ||
+      typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 1) throw invalid();
+  return { id: row.id, customerId: row.customerId, kind: row.targetKind, title: snapshot.title,
+    state: row.state as BookingState, startsAt: row.startsAt, endsAt: row.endsAt,
+    holdExpiresAt: row.holdExpiresAt, subtotalMinor: amount, quantity };
+}
+
+const request: ((path: string, options?: ApiRequest) => Promise<unknown>) | undefined = configuredSessionApi?.request;
+export const connectedBookings = request ? {
+  async page(status: BookingState | '', cursor: string | undefined, signal: AbortSignal) {
+    const row = apiObject(await request('me/bookings', { query: { status: status || undefined, cursor }, signal }));
+    if (!Array.isArray(row.items) || (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();
+    return { items: row.items.map(booking), nextCursor: row.nextCursor };
+  },
+  async journey(id: string, signal: AbortSignal): Promise<Journey> {
+    const row = apiObject(await request('bookings/' + id + '/journey', { signal }));
+    const checkIn = row.checkIn === null ? null : apiObject(row.checkIn).recordedAt;
+    const report = row.completion === null ? null : apiObject(row.completion);
+    const reportedAt = report === null ? null : report.reportedAt;
+    const verifiedAt = report === null ? null : report.verifiedAt;
+    if (row.bookingId !== id || typeof row.agreed !== 'boolean' || typeof row.advancePaid !== 'boolean' ||
+        typeof row.overtimePending !== 'boolean' || (row.cancelledAt !== null && !isDate(row.cancelledAt)) ||
+        (checkIn !== null && !isDate(checkIn)) || (reportedAt !== null && !isDate(reportedAt)) ||
+        (verifiedAt !== null && !isDate(verifiedAt))) throw invalid();
+    return { agreed: row.agreed, advancePaid: row.advancePaid, cancelledAt: row.cancelledAt,
+      checkedInAt: checkIn, reportedAt, verifiedAt, overtimePending: row.overtimePending };
+  },
+} : null;
