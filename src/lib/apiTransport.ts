@@ -10,7 +10,12 @@ export function parseApiOrigin(raw: string | undefined) {
 
 const requestedOrigin = import.meta.env?.VITE_STAGELINK_API_ORIGIN;
 export const apiConnectionRequested = typeof requestedOrigin === 'string' && requestedOrigin.length > 0;
-export const configuredApiOrigin = parseApiOrigin(requestedOrigin);
+
+export function resolveApiOrigin(configured: string | undefined, browserOrigin: string | undefined) {
+  return parseApiOrigin(configured === 'same-origin' ? browserOrigin : configured);
+}
+
+export const configuredApiOrigin = resolveApiOrigin(requestedOrigin, globalThis.location?.origin);
 
 export class ApiError extends Error {
   readonly status: number;
