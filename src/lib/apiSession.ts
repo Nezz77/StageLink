@@ -111,6 +111,7 @@ export function createApiSession(rawOrigin: string, send: typeof fetch = fetch) 
   });
   return {
     origin: api.origin,
+    request: authenticated,
     snapshot: () => current ? copy(current) : null,
     dispose() { listeners.clear(); channel?.close(); clear(); },
     subscribe(listener: (value: ApiAccount | null) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },

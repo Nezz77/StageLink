@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from 'react';
+import { Heart, Music, Package } from 'lucide-react';
+import { ApiError } from '../lib/apiTransport';
+import { connectedMarketplace, targetKey, type CatalogItem, type CatalogKind, type SavedItem, type Target } from '../lib/connectedMarketplace';
+import { Empty, SearchField } from './DashboardUI';
+
+type View = CatalogKind | 'saved';
+type Filter = 'all' | 'artists' | 'rentals' | 'unavailable';
+const tabs: { id: Filter; label: string }[] = [
+  { id: 'all', label: 'All items' }, { id: 'artists', label: 'Artists & gigs' },
+  { id: 'rentals', label: 'Rentals' }, { id: 'unavailable', label: 'Unavailable' },
+];
+const price = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
+const failure = (issue: unknown) => issue instanceof ApiError ? issue.message : 'StageLink could not complete the request. Try again.';
+
+function CatalogResults({ kind, query, saved, pending, toggle }: {
+  kind: CatalogKind; query: string; saved: Map<string, SavedItem> | null; pending: ReadonlySet<string>; toggle: (item: Target) => void;
+}) {
+  const [results, setResults] = useState<{ items: CatalogItem[]; cursor: string | null } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const active = useRef<AbortController | null>(null);
+  async function load(cursor?: string) {
+    if (active.current) return;
+    const request = new AbortController();
+    active.current = request;
+    setLoading(true);
+    setError('');
+    try {
+      if (!connectedMarketplace) throw new Error('Catalog is not configured.');
+      const page = await connectedMarketplace.browse(kind, query, cursor, request.signal);
+      if (!request.signal.aborted) {
+        setResults(previous => ({ items: [...(cursor ? previous?.items ?? [] : []), ...page.items], cursor: page.nextCursor }));
+      }
+    } catch (issue) {
+      if (!request.signal.aborted) setError(failure(issue));
+    } finally {
+      if (active.current === request) {
+        active.current = null;
+        setLoading(false);
+      }
+    }
+  }
+  useEffect(() => {
+    void load();
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [kind, query]);
+  const Glyph = kind === 'gig' ? Music : Package;
+  return <>
+    {error && <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => void load(results?.cursor ?? undefined)}>Try again</button></p>}
+    {loading && <p className="mg-muted" role="status">Loading listings…</p>}
+    {results && !results.items.length && <Empty title="No listings found.">{query ? 'Try a different search.' : 'Published listings will appear here.'}</Empty>}
+    <div className="m4-saved-grid">
+      {results?.items.map(item => {
+        const key = targetKey(item);
+        const selected = saved?.has(key) ?? false;
+        return <article className="pw-panel pw-review m4-saved-card" key={key}>
+          <Glyph aria-hidden="true" />
+          <h2>{item.title}</h2>
+          <p>{item.provider}{item.city ? ' · ' + item.city : ''}</p>
+          <strong>{price.format(item.priceMinor / 100)}{kind === 'rental' ? ' / day' : ' base price'}</strong>
+          <div className="pw-actions">
+            <button type="button" className="btn-ghost" aria-label={(selected ? 'Remove ' : 'Save ') + item.title}
+              disabled={!saved || pending.has(key)} aria-pressed={selected} onClick={() => toggle(item)}>
+              <Heart className="w-4 h-4" aria-hidden="true" /> {pending.has(key) ? 'Saving…' : selected ? 'Saved' : 'Save'}
+            </button>
+          </div>
+        </article>;
+      })}
+    </div>
+    {!error && results?.cursor && <button type="button" className="btn-ghost" disabled={loading} onClick={() => void load(results.cursor!)}>Load more</button>}
+  </>;
+}
+
+export default function ConnectedMarketplace({ view, onBrowse }: { view: View; onBrowse: () => void }) {
+  const [saved, setSaved] = useState<Map<string, SavedItem> | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const writing = useRef(new Set<string>());
+  const [filter, setFilter] = useState<Filter>('all');
+  const [search, setSearch] = useState('');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    if (!connectedMarketplace) {
+      setLoadError('Saved items are unavailable. Check the StageLink connection.');
+      return;
+    }
+    const controller = new AbortController();
+    setLoadError('');
+    connectedMarketplace.shortlist(controller.signal).then(items => {
+      if (!controller.signal.aborted) setSaved(items);
+    }).catch(issue => {
+      if (!controller.signal.aborted) setLoadError(failure(issue));
+    });
+    return () => controller.abort();
+  }, [loadAttempt]);
+
+  async function toggle(item: Target) {
+    const key = targetKey(item);
+    if (!connectedMarketplace || !saved || writing.current.has(key)) return;
+    writing.current.add(key);
+    setPending(new Set(writing.current));
+    setActionError('');
+    setNotice('');
+    try {
+      const removal = saved.has(key);
+      let result: SavedItem | null = null;
+      if (removal) await connectedMarketplace.remove(item);
+      else result = await connectedMarketplace.save(item);
+      setSaved(previous => {
+        const next = new Map(previous);
+        if (result) next.set(key, result);
+        else next.delete(key);
+        return next;
+      });
+      setNotice(removal ? 'Removed from saved items.' : 'Added to saved items.');
+    } catch (issue) {
+      setActionError(failure(issue));
+    } finally {
+      writing.current.delete(key);
+      setPending(new Set(writing.current));
+    }
+  }
+
+  const matches = [...(saved?.values() ?? [])].filter(item =>
+    (filter === 'all' || (filter === 'rentals' && item.kind === 'rental') ||
+      (filter === 'artists' && item.kind !== 'rental') || (filter === 'unavailable' && !item.available)) &&
+    (item.title ?? 'Unavailable listing').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const isSaved = view === 'saved';
+  return <div className="mg-page">
+    <div className="sl-intro"><div><h1>{isSaved ? 'Saved items' : view === 'gig' ? 'Browse artists' : 'Browse rentals'}</h1></div></div>
+    {loadError && <p className="pw-alert" role="alert">{loadError} <button type="button" className="btn-ghost" onClick={() => setLoadAttempt(value => value + 1)}>Reload saved items</button></p>}
+    {!saved && !loadError && <p className="mg-muted" role="status">Loading saved items…</p>}
+    {actionError && <p className="pw-alert" role="alert">{actionError}</p>}
+    {notice && <p className="mg-muted" role="status">{notice}</p>}
+    {isSaved ? <>
+      <div className="mg-toolbar">
+        <div className="mg-tabs" aria-label="Saved item categories">
+          {tabs.map(tab => <button type="button" key={tab.id} aria-pressed={filter === tab.id} onClick={() => setFilter(tab.id)}>{tab.label}</button>)}
+        </div>
+        <SearchField label="Search saved items" value={search} onChange={setSearch} />
+      </div>
+      {saved && <p className="mg-muted" aria-live="polite">{matches.length} matching · {saved.size} saved</p>}
+      <div className="m4-saved-grid">
+        {matches.map(item => {
+          const Glyph = item.kind === 'rental' ? Package : Music;
+          const key = targetKey(item);
+          const title = item.title ?? 'This listing is no longer available';
+          return <article key={key} className="pw-panel pw-review m4-saved-card">
+            <Glyph aria-hidden="true" />
+            <h2>{title}</h2>
+            <p>{item.kind === 'rental' ? 'Rental' : item.kind === 'gig' ? 'Artist gig' : 'Artist'}</p>
+            {!item.available && <p className="mg-muted">Unavailable in the catalog</p>}
+            <div className="pw-actions"><button type="button" className="pw-text-button" aria-label={'Remove ' + title}
+              disabled={pending.has(key)} onClick={() => void toggle(item)}>{pending.has(key) ? 'Removing…' : 'Remove'}</button></div>
+          </article>;
+        })}
+      </div>
+      {saved && !matches.length && <Empty title={saved.size ? 'No matching saved items.' : 'Your shortlist is empty.'}>
+        <span className="pw-actions">
+          <button type="button" className="btn-primary" onClick={onBrowse}>Browse artists</button>
+          {saved.size > 0 && <button type="button" className="btn-ghost" onClick={() => { setFilter('all'); setSearch(''); }}>Clear filters</button>}
+        </span>
+      </Empty>}
+    </> : <>
+      <form className="mg-toolbar" onSubmit={event => { event.preventDefault(); setQuery(catalogSearch.trim().slice(0, 120)); }}>
+        <SearchField label="Search listings" value={catalogSearch} onChange={setCatalogSearch} />
+        <button type="submit" className="btn-ghost">Search</button>
+      </form>
+      <CatalogResults key={view + ':' + query} kind={view} query={query} saved={saved} pending={pending} toggle={item => void toggle(item)} />
+    </>}
+  </div>;
+}
