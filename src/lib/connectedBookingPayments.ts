@@ -93,6 +93,35 @@ export function makeBookingPayments(request: (path: string, options?: ApiRequest
 
 export const loadBookingPayments = configuredSessionApi ? makeBookingPayments(configuredSessionApi.request) : null;
 
+export type PaymentOrderOption = Pick<BookingPayment, 'purpose' | 'amountMinor'>;
+
+export function makePaymentOrderOptions(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
+  return {
+    async list(bookingId: string, signal: AbortSignal): Promise<PaymentOrderOption[]> {
+      if (!uuid.test(bookingId)) throw invalid();
+      const row = apiObject(await request('bookings/' + bookingId + '/payment-order-options', { signal }));
+      if (row.bookingId !== bookingId || !isDate(row.checkedAt) || row.currency !== 'LKR' ||
+        !Array.isArray(row.items) || row.items.length > 3) throw invalid();
+      const options = row.items.map((item: unknown): PaymentOrderOption => {
+        const option = apiObject(item);
+        if (!isKey(paymentPurposes, option.purpose) || typeof option.amountMinor !== 'number' ||
+          !Number.isSafeInteger(option.amountMinor) || option.amountMinor < 1 || option.amountMinor > 2_147_483_647)
+          throw invalid();
+        return { purpose: option.purpose, amountMinor: option.amountMinor };
+      });
+      if (new Set(options.map(option => option.purpose)).size !== options.length) throw invalid();
+      return options;
+    },
+    async create(bookingId: string, purpose: PaymentOrderOption['purpose'], signal: AbortSignal) {
+      if (!uuid.test(bookingId) || !isKey(paymentPurposes, purpose)) throw invalid();
+      const result = payment(await request('bookings/' + bookingId + '/payment-orders', { method: 'POST', body: { purpose }, signal }), bookingId);
+      if (result.purpose !== purpose) throw invalid();
+      return result;
+    },
+  };
+}
+export const paymentOrderOptions = configuredSessionApi ? makePaymentOrderOptions(configuredSessionApi.request) : null;
+
 const payHereAction = 'https://sandbox.payhere.lk/pay/checkout';
 const payHereKeys = [
   'merchant_id', 'order_id', 'amount', 'currency', 'hash', 'items', 'return_url', 'cancel_url', 'notify_url',

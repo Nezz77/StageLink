@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
-  canCheckCheckout, checkoutReasons, gateways, loadBookingPayments, openSandboxCheckout, paymentPurposes, paymentStatuses,
-  sandboxCheckout, type BookingPayment, type Gateway, type PayHereBilling,
+  canCheckCheckout, checkoutReasons, gateways, loadBookingPayments, openSandboxCheckout, paymentOrderOptions,
+  paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment, type Gateway, type PayHereBilling, type PaymentOrderOption,
 } from '../lib/connectedBookingPayments';
+import { useBackendAccount } from '../lib/BackendAccountContext';
 
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
 const time = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' });
@@ -67,13 +68,19 @@ function PayHereForm({ order, busy, onCancel, onSubmit }: {
 
 export default function ConnectedBookingPayments({ bookingId }: { bookingId: string }) {
   const heading = useId();
+  const { account } = useBackendAccount();
   const [orders, setOrders] = useState<BookingPayment[] | null>(null);
+  const [options, setOptions] = useState<PaymentOrderOption[] | null>(null);
+  const [optionsFailed, setOptionsFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [payHereOrder, setPayHereOrder] = useState<BookingPayment | null>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(false);
+  const [creating, setCreating] = useState<PaymentOrderOption['purpose'] | null>(null);
+  const [createStatus, setCreateStatus] = useState<{ message: string; failed: boolean } | null>(null);
+  const orderRequest = useRef<AbortController | null>(null);
   const checkoutRequest = useRef<AbortController | null>(null);
   const checkoutTrigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -87,7 +94,11 @@ export default function ConnectedBookingPayments({ bookingId }: { bookingId: str
       setAttempt(value => value + 1);
     };
     window.addEventListener('pageshow', restored);
-    return () => { window.removeEventListener('pageshow', restored); checkoutRequest.current?.abort(); };
+    return () => {
+      window.removeEventListener('pageshow', restored);
+      checkoutRequest.current?.abort();
+      orderRequest.current?.abort();
+    };
   }, []);
   useEffect(() => {
     if (!loadBookingPayments) return;
@@ -101,6 +112,41 @@ export default function ConnectedBookingPayments({ bookingId }: { bookingId: str
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [bookingId, attempt]);
+  useEffect(() => {
+    if (!paymentOrderOptions) return;
+    const controller = new AbortController();
+    setOptions(null);
+    setOptionsFailed(false);
+    paymentOrderOptions.list(bookingId, controller.signal).then(result => {
+      if (!controller.signal.aborted) setOptions(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setOptionsFailed(true);
+    });
+    return () => controller.abort();
+  }, [bookingId, attempt]);
+
+  async function prepare(option: PaymentOrderOption) {
+    if (!account?.emailVerified || !paymentOrderOptions || orderRequest.current) return;
+    const controller = new AbortController();
+    orderRequest.current = controller;
+    setCreateStatus(null);
+    setCreating(option.purpose);
+    try {
+      await paymentOrderOptions.create(bookingId, option.purpose, controller.signal);
+      if (!controller.signal.aborted) {
+        setCreateStatus({ message: paymentPurposes[option.purpose] + ' order is ready.', failed: false });
+        setAttempt(value => value + 1);
+      }
+    } catch {
+      if (!controller.signal.aborted)
+        setCreateStatus({ message: 'The payment order could not be prepared. Refresh to check what is due.', failed: true });
+    } finally {
+      if (orderRequest.current === controller) {
+        orderRequest.current = null;
+        if (!controller.signal.aborted) setCreating(null);
+      }
+    }
+  }
 
   async function start(order: BookingPayment, gateway: Gateway, billing?: PayHereBilling) {
     if (!sandboxCheckout || checkoutRequest.current) return;
@@ -133,23 +179,38 @@ export default function ConnectedBookingPayments({ bookingId }: { bookingId: str
     requestAnimationFrame(() => checkoutTrigger.current?.focus());
   }
 
-  return <section className="sl-booking-payments" aria-labelledby={heading} aria-busy={loading}>
+  const due = orders && options?.filter(option => !orders.some(order => order.purpose === option.purpose));
+  const checkingDue = options === null && !optionsFailed;
+  return <section className="sl-booking-payments" aria-labelledby={heading} aria-busy={loading || creating !== null}>
     <div className="sl-payment-heading">
       <h3 id={heading}>Payment orders</h3>
-      <button type="button" className="btn-ghost" disabled={loading || starting} onClick={() => {
-        setPayHereOrder(null); setStartError(false); setAttempt(value => value + 1);
+      <button type="button" className="btn-ghost" disabled={loading || starting || creating !== null} onClick={() => {
+        setPayHereOrder(null); setStartError(false); setCreateStatus(null); setAttempt(value => value + 1);
       }}>
         Refresh payment options
       </button>
     </div>
     {starting && <p role="status">Opening sandbox checkout…</p>}
     {startError && <p role="alert">Sandbox checkout could not open. Refresh payment options or try again.</p>}
+    {createStatus && <p role={createStatus.failed ? 'alert' : 'status'}>{createStatus.message}</p>}
     {payHereOrder && <PayHereForm order={payHereOrder} busy={starting} onCancel={closeBilling}
       onSubmit={billing => void start(payHereOrder, 'payhere', billing)} />}
     {loading ? <p role="status">Loading payment information…</p>
       : failed ? <p role="alert">Payment information could not be loaded. Refresh to retry.</p>
         : orders?.length ? <ul className="sl-payment-orders">{orders.map(order => <PaymentRow key={order.id} order={order}
-          onCheckout={choose} disabled={starting || Boolean(payHereOrder)} />)}</ul>
-          : <p>No payment orders for this booking yet.</p>}
+          onCheckout={choose} disabled={starting || Boolean(payHereOrder) || creating !== null} />)}</ul>
+          : !checkingDue && !optionsFailed && !due?.length && <p>No payment orders for this booking yet.</p>}
+    {!loading && checkingDue && <p role="status">Checking amounts due…</p>}
+    {!loading && optionsFailed && <p role="alert">Amounts due could not be checked. Refresh payment options to retry.</p>}
+    {!loading && !failed && Boolean(due?.length) && <section className="sl-prepare-payments" aria-label="Payments due">
+      <h4>Payments due</h4>
+      {!account?.emailVerified && <p>Verify your email before preparing a payment order.</p>}
+      <ul className="sl-payment-orders">{due?.map(option => <li key={option.purpose} className="sl-payment-order sl-payment-order-summary">
+        <div><strong>{paymentPurposes[option.purpose]}</strong><p>{money.format(option.amountMinor / 100)}</p></div>
+        <button type="button" className="btn-ghost sl-checkout-start" aria-label={'Prepare ' + paymentPurposes[option.purpose].toLowerCase()}
+          disabled={!account?.emailVerified || creating !== null || starting || Boolean(payHereOrder)}
+          onClick={() => void prepare(option)}>{creating === option.purpose ? 'Preparing…' : 'Prepare order'}</button>
+      </li>)}</ul>
+    </section>}
   </section>;
 }
