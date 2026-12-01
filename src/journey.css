@@ -4,3 +4,36 @@
 .light-theme .sl-journey,.light-theme .sl-booking-drawer{--journey-fg:#20202b;--journey-muted:#5d5b68;--journey-line:rgba(124,58,237,.18);--journey-tint:rgba(124,58,237,.05)}.light-theme .sl-booking-drawer{background:linear-gradient(150deg,rgba(250,247,255,.98),rgba(246,244,248,.99));color:var(--journey-fg)}.light-theme .sl-drawer-header,.light-theme .sl-drawer-footer{background:rgba(250,248,255,.98)}.light-theme .sl-booking-drawer::backdrop{background:rgba(55,42,78,.35)}.light-theme .sl-journey-steps .is-complete .sl-journey-marker{color:#047857;border-color:rgba(4,120,87,.4)}.light-theme .sl-booking-drawer .btn-primary{color:white}.light-theme .sl-booking-drawer .btn-ghost{color:#4c1d95;background:rgba(124,58,237,.04);border-color:rgba(124,58,237,.2)}
 @media(min-width:1200px){.sl-journey:not(.is-compact) .sl-journey-steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--journey-gap,16px)}.sl-journey:not(.is-compact) .sl-journey-steps>li{display:block;padding:0}.sl-journey:not(.is-compact) .sl-journey-steps>li:not(:last-child):before{left:44px;right:0;top:16px;bottom:auto;width:auto;height:1px}.sl-journey:not(.is-compact) .sl-journey-marker{margin-bottom:18px}.sl-journey:not(.is-compact) .sl-journey-steps strong{font-size:13px}}
 @media(max-width:600px){.sl-drawer-header,.sl-drawer-content{padding:20px}.sl-drawer-header h2{font-size:20px}.sl-drawer-footer{padding:16px 20px}.sl-drawer-money{gap:8px}.sl-drawer-money dd{font-size:14px}.sl-booking-drawer .sl-journey-checkin{padding:15px}.sl-drawer-footer button{flex:1;justify-content:center}.sl-journey-substeps{gap:5px}}
+
+.sl-booking-payments {
+  border-top: 1px solid var(--journey-line);
+  margin-top: 24px;
+  padding-top: 20px;
+}
+.sl-payment-heading, .sl-payment-order-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sl-payment-heading h3 { margin: 0; font-size: 18px; }
+.sl-payment-heading button { min-height: 40px; font-size: 12px; }
+.sl-booking-payments p { margin: 6px 0; color: var(--journey-muted); font-size: 13px; line-height: 1.5; }
+.sl-payment-orders, .sl-payment-gateways {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+.sl-payment-order {
+  padding: 14px;
+  border: 1px solid var(--journey-line);
+  border-radius: 12px;
+  background: var(--journey-tint);
+}
+.sl-payment-gateways { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+.sl-payment-gateways > li { min-width: 0; border-top: 1px solid var(--journey-line); padding-top: 10px; }
+.sl-payment-gateways > li > span { display: block; margin-top: 5px; font-size: 12px; }
+.sl-payment-gateways ul { padding-left: 16px; margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--journey-muted); }
