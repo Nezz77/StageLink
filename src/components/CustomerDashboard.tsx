@@ -18,6 +18,7 @@ import CollectionDetailPage, { type CollectionListing } from './CollectionDetail
 import ConnectedMarketplace from './ConnectedMarketplace';
 import ConnectedBookings from './ConnectedBookings';
 import { useBackendAccount } from '../lib/BackendAccountContext';
+import { checkoutReturnOrder } from '../lib/connectedBookingPayments';
 
 type CustomerTab = 'home' | 'saved' | 'booking' | 'profile' | 'browse' | 'equipment' | 'support';
 type SpotlightListing = {
@@ -41,11 +42,19 @@ const navItems = [
 ];
 
 export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPayments, onGoToLanding, roleControl }: { roleControl?: ReactNode; onOpenChat?: () => void, onOpenPayments?: () => void, onOpenBooking?: () => void, onGoToLanding?: () => void }) {
-  const [activeTab, setActiveTab] = useState<CustomerTab>('home');
+  const backend = useBackendAccount();
+  const [paymentReturnId, setPaymentReturnId] = useState(() => backend.connected ? checkoutReturnOrder(window.location.search) : null);
+  const [activeTab, setActiveTab] = useState<CustomerTab>(() => paymentReturnId ? 'booking' : 'home');
   const [collection, setCollection] = useState<CollectionListing | null>(null);
   const { state: dashboard, dispatch } = useDashboard();
   const { state: bookings } = useBooking();
-  const backend = useBackendAccount();
+  function dismissPaymentReturn() {
+    setPaymentReturnId(null);
+    if (checkoutReturnOrder(window.location.search) !== paymentReturnId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('paymentOrder');
+    window.history.replaceState(window.history.state, '', url.href);
+  }
   const marketplaceView = activeTab === 'saved' ? 'saved' : activeTab === 'equipment' ? 'rental'
     : activeTab === 'home' || activeTab === 'browse' ? 'gig' : null;
   const savedIds = dashboard.savedListings;
@@ -99,7 +108,8 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
   const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking));
   return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedContent}
     onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
-    {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')} />
+    {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')}
+      paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
     : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView} onBrowse={() => navigate('home')} />
     : <div key={activeTab} className="animate-slide-up">
       {activeTab === 'home' && <>

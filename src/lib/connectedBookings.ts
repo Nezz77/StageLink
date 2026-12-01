@@ -56,6 +56,12 @@ function booking(value: unknown): BookingSummary {
 
 const request: ((path: string, options?: ApiRequest) => Promise<unknown>) | undefined = configuredSessionApi?.request;
 export const connectedBookings = request ? {
+  async detail(id: string, signal: AbortSignal): Promise<BookingSummary> {
+    if (!isId(id)) throw invalid();
+    const result = booking(await request('bookings/' + id, { signal }));
+    if (result.id !== id) throw invalid();
+    return result;
+  },
   async page(status: BookingState | '', cursor: string | undefined, signal: AbortSignal) {
     const row = apiObject(await request('me/bookings', { query: { status: status || undefined, cursor }, signal }));
     if (!Array.isArray(row.items) || (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();

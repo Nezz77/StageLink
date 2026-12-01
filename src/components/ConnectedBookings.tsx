@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays, Check, X } from 'lucide-react';
 import { ApiError } from '../lib/apiTransport';
 import { bookingStatus, connectedBookings, type BookingState, type BookingSummary, type Journey } from '../lib/connectedBookings';
+import { paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment } from '../lib/connectedBookingPayments';
 import { Badge, Empty } from './DashboardUI';
 import ConnectedBookingPayments from './ConnectedBookingPayments';
 import '../journey.css';
@@ -76,7 +77,57 @@ function JourneyDrawer({ booking, onClose }: { booking: BookingSummary; onClose:
   </dialog>;
 }
 
-function BookingResults({ accountId, status, onBrowse }: { accountId: string; status: BookingState | ''; onBrowse: () => void }) {
+function CheckoutReturnSummary({ accountId, orderId, onView, onDismiss }: {
+  accountId: string; orderId: string; onView: (booking: BookingSummary) => void; onDismiss: () => void;
+}) {
+  const heading = useId();
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ order: BookingPayment; booking: BookingSummary } | null>(null);
+  const [state, setState] = useState<'loading' | 'failed' | 'loaded'>('loading');
+  useEffect(() => {
+    if (!sandboxCheckout || !connectedBookings) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const readOrder = sandboxCheckout.status;
+    const readBooking = connectedBookings.detail;
+    setState('loading');
+    setResult(null);
+    async function read() {
+      try {
+        const order = await readOrder(orderId, signal);
+        const booking = await readBooking(order.bookingId, signal);
+        if (booking.customerId !== accountId) throw new Error('Unexpected booking customer.');
+        if (!signal.aborted) { setResult({ order: { ...order, options: null }, booking }); setState('loaded'); }
+      } catch {
+        if (!signal.aborted) setState('failed');
+      }
+    }
+    void read();
+    return () => controller.abort();
+  }, [accountId, orderId, attempt]);
+  return <section className="pw-panel sl-checkout-return" aria-labelledby={heading} aria-busy={state === 'loading'}>
+    <div className="sl-payment-heading">
+      <h2 id={heading}>Sandbox payment status</h2>
+      <button type="button" className="pw-icon" aria-label="Dismiss payment status" onClick={onDismiss}><X size={18} /></button>
+    </div>
+    {state === 'loading' && <p role="status">Checking the payment with StageLink…</p>}
+    {state === 'failed' && <p role="alert">Payment status is unavailable. Refresh to try again.</p>}
+    {result && state === 'loaded' && <div role="status">
+      <p><strong>{paymentPurposes[result.order.purpose]} · {paymentStatuses[result.order.status]}</strong></p>
+      <p>{money.format(result.order.amountMinor / 100)} · {result.booking.title}</p>
+      {result.order.status === 'pending' && <p>Waiting for the provider to confirm the result. Refresh to check again.</p>}
+    </div>}
+    <div className="sl-checkout-controls">
+      <button type="button" className="btn-ghost" disabled={state === 'loading'} onClick={() => setAttempt(value => value + 1)}>Refresh status</button>
+      {result && state === 'loaded' && <button type="button" className="btn-primary" onClick={() => onView(result.booking)}>View booking</button>}
+    </div>
+  </section>;
+}
+
+function BookingResults({ accountId, status, onBrowse, paymentReturnId, onDismissPaymentReturn }: {
+  accountId: string; status: BookingState | ''; onBrowse: () => void;
+  paymentReturnId: string | null; onDismissPaymentReturn: () => void;
+}) {
   const [page, setPage] = useState<{ items: BookingSummary[]; nextCursor: string | null } | null>(null);
   const [selected, setSelected] = useState<BookingSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,6 +157,8 @@ function BookingResults({ accountId, status, onBrowse }: { accountId: string; st
   }, [accountId, status]);
   const items = [...(page?.items ?? [])].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   return <>
+    {paymentReturnId && <CheckoutReturnSummary key={paymentReturnId} accountId={accountId} orderId={paymentReturnId}
+      onView={setSelected} onDismiss={onDismissPaymentReturn} />}
     {error && <p role="alert" className="pw-alert">{error} <button type="button" className="btn-ghost" onClick={() => void load(page?.nextCursor ?? undefined)}>Try again</button></p>}
     {loading && <p role="status" className="mg-muted">Loading bookings…</p>}
     {page && !page.nextCursor && !items.length && <Empty title={status ? 'No bookings match this status.' : 'You have no bookings yet.'}
@@ -122,7 +175,9 @@ function BookingResults({ accountId, status, onBrowse }: { accountId: string; st
   </>;
 }
 
-export default function ConnectedBookings({ accountId, onBrowse }: { accountId: string; onBrowse: () => void }) {
+export default function ConnectedBookings({ accountId, onBrowse, paymentReturnId, onDismissPaymentReturn }: {
+  accountId: string; onBrowse: () => void; paymentReturnId: string | null; onDismissPaymentReturn: () => void;
+}) {
   const [status, setStatus] = useState<BookingState | ''>('');
   return <div className="mg-page">
     <div className="sl-intro"><div><h1>My bookings</h1></div></div>
@@ -132,6 +187,7 @@ export default function ConnectedBookings({ accountId, onBrowse }: { accountId: 
         {Object.entries(bookingStatus).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
     </label>
-    <BookingResults key={accountId + ':' + status} accountId={accountId} status={status} onBrowse={onBrowse} />
+    <BookingResults key={accountId + ':' + status} accountId={accountId} status={status} onBrowse={onBrowse}
+      paymentReturnId={paymentReturnId} onDismissPaymentReturn={onDismissPaymentReturn} />
   </div>;
 }
