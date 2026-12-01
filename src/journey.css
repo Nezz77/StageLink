@@ -63,3 +63,8 @@
 .sl-prepare-payments { margin-top: 16px; }
 .sl-prepare-payments h4 { margin: 0; font-size: 15px; }
 .sl-prepare-payments .sl-checkout-start { margin-top: 0; }
+.sl-booking-documents > .btn-ghost { margin-top: 10px; }
+.sl-document-preview { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--journey-line); }
+.sl-document-preview h4 { margin: 0; font-size: 15px; }
+.sl-document-preview .sl-checkout-controls { margin: 10px 0; }
+.sl-document-preview iframe { display: block; width: 100%; height: min(540px, 64vh); border: 1px solid var(--journey-line); border-radius: 8px; background: white; }

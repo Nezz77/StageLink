@@ -32,11 +32,40 @@ export type ApiRequest = {
   accessToken?: string;
   csrfToken?: string;
   signal?: AbortSignal;
+  accept?: 'pdf';
 };
 const reference = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(value) ? value : null;
 export function apiObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ApiError(0, 'INVALID_API_RESPONSE', 'StageLink returned an unexpected response.');
   return value as Record<string, unknown>;
+}
+
+async function readPdf(response: Response, requestId: string | null) {
+  const maxBytes = 1024 * 1024;
+  const invalid = () => new ApiError(response.status, 'INVALID_API_RESPONSE', 'StageLink returned an unexpected PDF response.', requestId);
+  if (response.status !== 200 || response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'application/pdf' ||
+    !response.body || Number(response.headers.get('Content-Length')) > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw invalid();
+  }
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(maxBytes);
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (size + value.length > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw invalid();
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+  } catch { throw invalid(); }
+  finally { reader.releaseLock(); }
+  if (size < 8 || new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') throw invalid();
+  return new Blob([bytes.slice(0, size)], { type: 'application/pdf' });
 }
 
 export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch, credentials: RequestCredentials = 'include') {
@@ -51,7 +80,8 @@ export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch
       const method = options.method ?? 'GET';
       const writes = method !== 'GET';
       if (!writes && options.body !== undefined) throw new Error('GET requests cannot have a body.');
-      const headers = new Headers({ Accept: 'application/json' });
+      if (writes && options.accept === 'pdf') throw new Error('PDF downloads must use GET.');
+      const headers = new Headers({ Accept: options.accept === 'pdf' ? 'application/pdf, application/json' : 'application/json' });
       if (options.accessToken) headers.set('Authorization', 'Bearer ' + options.accessToken);
       if (writes) {
         headers.set('Content-Type', 'application/json');
@@ -68,6 +98,7 @@ export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch
         throw new ApiError(0, options.signal?.aborted ? 'REQUEST_ABORTED' : 'API_UNAVAILABLE', options.signal?.aborted ? 'The request was cancelled.' : 'StageLink could not be reached. Try again.');
       }
       const requestId = reference(response.headers.get('X-Request-ID'));
+      if (options.accept === 'pdf' && response.ok) return readPdf(response, requestId);
       let value: unknown = null;
       if (response.status !== 204) {
         const isJson = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() === 'application/json';
