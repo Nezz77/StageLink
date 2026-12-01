@@ -1,10 +1,12 @@
 import { configuredSessionApi } from './apiSession.ts';
 import { ApiError, apiObject, configuredApiOrigin, createApiTransport, type ApiRequest } from './apiTransport.ts';
+import { readRentalSelection, type RentalSelection } from './connectedBookingRequests.ts';
 
 export type CatalogKind = 'gig' | 'rental';
 export type SavedKind = CatalogKind | 'artist';
 export type Target = { kind: SavedKind; targetId: string };
-export type CatalogItem = Target & { title: string; provider: string; city: string; priceMinor: number };
+export type CatalogItem = { kind: CatalogKind; targetId: string; title: string; provider: string; city: string;
+  priceMinor: number; rental: RentalSelection | null };
 export type SavedItem = Target & { title: string | null; available: boolean };
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -28,7 +30,8 @@ function catalogItem(kind: CatalogKind, value: unknown): CatalogItem {
       typeof row.title !== 'string' || !row.title.trim() ||
       typeof provider.displayName !== 'string' || typeof provider.city !== 'string' ||
       typeof priceMinor !== 'number' || !Number.isSafeInteger(priceMinor) || priceMinor < 1) throw invalid();
-  return { kind, targetId: row.id, title: row.title, provider: provider.displayName, city: provider.city, priceMinor };
+  return { kind, targetId: row.id, title: row.title, provider: provider.displayName, city: provider.city, priceMinor,
+    rental: kind === 'rental' ? readRentalSelection(row) : null };
 }
 
 function page<T>(value: unknown, parse: (item: unknown) => T) {

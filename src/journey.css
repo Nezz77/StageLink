@@ -68,3 +68,16 @@
 .sl-document-preview h4 { margin: 0; font-size: 15px; }
 .sl-document-preview .sl-checkout-controls { margin: 10px 0; }
 .sl-document-preview iframe { display: block; width: 100%; height: min(540px, 64vh); border: 1px solid var(--journey-line); border-radius: 8px; background: white; }
+.sl-checkout-request, .sl-checkout-request fieldset { display: grid; gap: 14px; min-width: 0; }
+.sl-checkout-request fieldset { margin: 0; padding: 0; border: 0; }
+.sl-checkout-request legend { margin-bottom: 8px; }
+.sl-checkout-request .mg-field input, .sl-checkout-request .mg-field select { min-width: 0; width: 100%; }
+.sl-request-package {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(167, 139, 250, .35);
+  border-radius: 10px;
+}
+.sl-request-package small { display: block; margin-top: 5px; }

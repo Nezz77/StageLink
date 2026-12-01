@@ -3,6 +3,7 @@ import { Heart, Music, Package } from 'lucide-react';
 import { ApiError } from '../lib/apiTransport';
 import { connectedMarketplace, targetKey, type CatalogItem, type CatalogKind, type SavedItem, type Target } from '../lib/connectedMarketplace';
 import { Empty, SearchField } from './DashboardUI';
+import ConnectedBookingRequest from './ConnectedBookingRequest';
 
 type View = CatalogKind | 'saved';
 type Filter = 'all' | 'artists' | 'rentals' | 'unavailable';
@@ -13,8 +14,9 @@ const tabs: { id: Filter; label: string }[] = [
 const price = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
 const failure = (issue: unknown) => issue instanceof ApiError ? issue.message : 'StageLink could not complete the request. Try again.';
 
-function CatalogResults({ kind, query, saved, pending, toggle }: {
+function CatalogResults({ kind, query, saved, pending, toggle, requestBooking }: {
   kind: CatalogKind; query: string; saved: Map<string, SavedItem> | null; pending: ReadonlySet<string>; toggle: (item: Target) => void;
+  requestBooking: (item: CatalogItem) => void;
 }) {
   const [results, setResults] = useState<{ items: CatalogItem[]; cursor: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +65,8 @@ function CatalogResults({ kind, query, saved, pending, toggle }: {
           <p>{item.provider}{item.city ? ' · ' + item.city : ''}</p>
           <strong>{price.format(item.priceMinor / 100)}{kind === 'rental' ? ' / day' : ' base price'}</strong>
           <div className="pw-actions">
+            <button type="button" className="btn-primary" aria-label={'Request booking · ' + item.title}
+              onClick={() => requestBooking(item)}>Request booking</button>
             <button type="button" className="btn-ghost" aria-label={(selected ? 'Remove ' : 'Save ') + item.title}
               disabled={!saved || pending.has(key)} aria-pressed={selected} onClick={() => toggle(item)}>
               <Heart className="w-4 h-4" aria-hidden="true" /> {pending.has(key) ? 'Saving…' : selected ? 'Saved' : 'Save'}
@@ -75,7 +79,7 @@ function CatalogResults({ kind, query, saved, pending, toggle }: {
   </>;
 }
 
-export default function ConnectedMarketplace({ view, onBrowse }: { view: View; onBrowse: () => void }) {
+export default function ConnectedMarketplace({ view, onBrowse, onViewBookings }: { view: View; onBrowse: () => void; onViewBookings: () => void }) {
   const [saved, setSaved] = useState<Map<string, SavedItem> | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState('');
@@ -87,6 +91,8 @@ export default function ConnectedMarketplace({ view, onBrowse }: { view: View; o
   const [search, setSearch] = useState('');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [query, setQuery] = useState('');
+  const [bookingItem, setBookingItem] = useState<CatalogItem | null>(null);
+  const bookingAttempts = useRef(new Map<string, string>());
   useEffect(() => {
     if (!connectedMarketplace) {
       setLoadError('Saved items are unavailable. Check the StageLink connection.');
@@ -174,7 +180,10 @@ export default function ConnectedMarketplace({ view, onBrowse }: { view: View; o
         <SearchField label="Search listings" value={catalogSearch} onChange={setCatalogSearch} />
         <button type="submit" className="btn-ghost">Search</button>
       </form>
-      <CatalogResults key={view + ':' + query} kind={view} query={query} saved={saved} pending={pending} toggle={item => void toggle(item)} />
+      <CatalogResults key={view + ':' + query} kind={view} query={query} saved={saved} pending={pending}
+        toggle={item => void toggle(item)} requestBooking={setBookingItem} />
     </>}
+    {bookingItem && <ConnectedBookingRequest key={bookingItem.targetId} item={bookingItem} attempts={bookingAttempts.current}
+      onClose={() => setBookingItem(null)} onViewBookings={() => { setBookingItem(null); onViewBookings(); }} />}
   </div>;
 }

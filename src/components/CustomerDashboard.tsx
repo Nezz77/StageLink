@@ -110,7 +110,8 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
     onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
     {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')}
       paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
-    : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView} onBrowse={() => navigate('home')} />
+    : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView}
+      onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} />
     : <div key={activeTab} className="animate-slide-up">
       {activeTab === 'home' && <>
         <DashboardIntro eyebrow="YOUR BACKSTAGE PASS" title="Good evening," emphasis={`${dashboard.profiles.customer.name.split(' ')[0]}.`} description="A little inspiration. A little planning. An unforgettable night." action={<button className="btn-ghost sl-action" onClick={onOpenBooking}><Icon.Calendar className="w-4 h-4" /> My bookings</button>} />
