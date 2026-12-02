@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { makeBookingPayments } from '../src/lib/connectedBookingPayments.ts';
+import { checkoutReturnOrder, makeBookingPayments, makeSandboxCheckout } from '../src/lib/connectedBookingPayments.ts';
 
 const bookingId = 'c48a77bc-4796-4aa6-89f6-fae842048406';
 const advance = { id: 'b3993ad6-7590-4e45-9fb2-c879df707585', bookingId, purpose: 'advance', amountMinor: 3_000_000, currency: 'LKR', status: 'pending' };
@@ -48,4 +48,83 @@ test('payments reject amounts for an unrelated booking and keep empty orders dis
   const load = makeBookingPayments(async () => ({ items: [{ ...advance, bookingId: deposit.id }] }));
   await assert.rejects(load(bookingId, signal), { code: 'INVALID_API_RESPONSE' });
   assert.deepEqual(await makeBookingPayments(async () => ({ items: [] }))(bookingId, signal), []);
+});
+
+const origin = 'https://stagelink.example';
+const redirect = origin + '/?paymentOrder=' + advance.id;
+const signal = new AbortController().signal;
+const billing = { firstName: 'Demo', lastName: 'Member', phone: '+94112345678', address: '30 Test Road', city: 'Colombo', country: 'Sri Lanka' };
+const stripeSession = { url: 'https://checkout.stripe.com/c/pay/cs_test_Example123#stage', expiresAt };
+const payHereSession = { method: 'POST', action: 'https://sandbox.payhere.lk/pay/checkout', expiresAt, fields: {
+  merchant_id: '123456', order_id: deposit.id, amount: '30000.00', currency: 'LKR', hash: 'A'.repeat(32), items: 'StageLink booking payment',
+  return_url: redirect, cancel_url: redirect, notify_url: 'https://api.stagelink.example/api/v1/payments/webhooks/payhere',
+  first_name: billing.firstName, last_name: billing.lastName, email: 'demo@example.test', phone: billing.phone,
+  address: billing.address, city: billing.city, country: billing.country,
+} };
+const launchOrder = gateway => ({ ...advance, options: { selectedGateway: gateway,
+  gateways: [{ gateway, available: true, reasons: [], expiresAt }] } });
+
+test('sandbox checkout uses the payment order endpoint and routes only to a Stripe test session', async () => {
+  const gateway = 'stripe';
+  const order = launchOrder(gateway);
+  const stripe = makeSandboxCheckout(async (path, request) => {
+    assert.equal(path, 'payment-orders/' + order.id + '/sessions/stripe');
+    assert.deepEqual(request, { method: 'POST', body: {}, signal });
+    return stripeSession;
+  });
+  assert.deepEqual(await stripe.start(order, gateway, undefined, origin, signal), { gateway, url: stripeSession.url });
+  for (const url of [stripeSession.url.replace('cs_test_', 'cs_live_'),
+    stripeSession.url.replace('checkout.stripe.com', 'checkout.stripe.com.example.test'),
+    stripeSession.url.replace('https://', 'https://demo@')]) {
+    const checkout = makeSandboxCheckout(async () => ({ ...stripeSession, url }));
+    await assert.rejects(checkout.start(order, gateway, undefined, origin, signal), { code: 'INVALID_API_RESPONSE' });
+  }
+});
+
+test('PayHere checkout validates the signed sandbox form against the amount and return order', async () => {
+  const gateway = 'payhere';
+  const order = launchOrder(gateway);
+  const payhere = makeSandboxCheckout(async (path, request) => {
+    assert.equal(path, 'payment-orders/' + order.id + '/sessions');
+    assert.deepEqual(request, { method: 'POST', body: billing, signal });
+    return payHereSession;
+  });
+  assert.deepEqual(await payhere.start(order, gateway, billing, origin, signal), {
+    gateway, action: payHereSession.action, fields: payHereSession.fields,
+  });
+  for (const reply of [
+    { ...payHereSession, action: 'https://www.payhere.lk/pay/checkout' },
+    { ...payHereSession, fields: { ...payHereSession.fields, amount: '30.00' } },
+    { ...payHereSession, fields: { ...payHereSession.fields, return_url: redirect.replace(advance.id, deposit.id) } },
+    { ...payHereSession, fields: { ...payHereSession.fields, cancel_url: 'https://example.test' } },
+    { ...payHereSession, fields: { ...payHereSession.fields, unknown: 'value' } },
+  ]) {
+    const checkout = makeSandboxCheckout(async () => reply);
+    await assert.rejects(checkout.start(order, gateway, billing, origin, signal), { code: 'INVALID_API_RESPONSE' });
+  }
+});
+
+test('checkout refuses unavailable, already paid, or conflicting gateways before any mutation', async () => {
+  let requests = 0;
+  const checkout = makeSandboxCheckout(async () => { requests++; return stripeSession; });
+  const order = launchOrder('stripe');
+  for (const item of [{ ...order, status: 'paid' }, { ...order, options: { ...order.options, selectedGateway: 'payhere' } },
+    { ...order, options: { ...order.options, gateways: [] } }]) {
+    await assert.rejects(checkout.start(item, 'stripe', undefined, origin, signal), { code: 'INVALID_API_RESPONSE' });
+  }
+  assert.equal(requests, 0);
+});
+
+test('checkout return only trusts an exact order ID and reads status from the API', async () => {
+  assert.equal(checkoutReturnOrder('?paid=true&paymentOrder=' + advance.id), advance.id);
+  assert.equal(checkoutReturnOrder('?paymentOrder=' + advance.id + '&paymentOrder=' + deposit.id), null);
+  assert.equal(checkoutReturnOrder('?paymentOrder=../admin'), null);
+  const checkout = makeSandboxCheckout(async (path, request) => {
+    assert.equal(path, 'payment-orders/' + advance.id);
+    assert.deepEqual(request, { signal });
+    return advance;
+  });
+  assert.equal((await checkout.status(advance.id, signal)).status, 'pending');
+  const unexpected = makeSandboxCheckout(async () => deposit);
+  await assert.rejects(unexpected.status(advance.id, signal), { code: 'INVALID_API_RESPONSE' });
 });

@@ -1,12 +1,15 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
-  canCheckCheckout, checkoutReasons, gateways, loadBookingPayments, paymentPurposes, paymentStatuses, type BookingPayment,
+  canCheckCheckout, checkoutReasons, gateways, loadBookingPayments, openSandboxCheckout, paymentPurposes, paymentStatuses,
+  sandboxCheckout, type BookingPayment, type Gateway, type PayHereBilling,
 } from '../lib/connectedBookingPayments';
 
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
 const time = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' });
 
-function PaymentRow({ order }: { order: BookingPayment }) {
+function PaymentRow({ order, onCheckout, disabled }: {
+  order: BookingPayment; onCheckout: (order: BookingPayment, gateway: Gateway) => void; disabled: boolean;
+}) {
   return <li className="sl-payment-order">
     <div className="sl-payment-order-summary">
       <div><strong>{paymentPurposes[order.purpose]}</strong><p>{paymentStatuses[order.status]}</p></div>
@@ -20,10 +23,46 @@ function PaymentRow({ order }: { order: BookingPayment }) {
           <span>{option.available ? 'Available in sandbox' : 'Unavailable'}</span>
           {option.expiresAt && <p>Attempt expiry · <time dateTime={option.expiresAt}>{time.format(new Date(option.expiresAt))} (Sri Lanka time)</time></p>}
           {!option.available && <ul>{option.reasons.map(reason => <li key={reason}>{checkoutReasons[reason]}</li>)}</ul>}
+          {option.available && <button type="button" className="btn-ghost sl-checkout-start" disabled={disabled}
+            onClick={() => onCheckout(order, option.gateway)}>
+            {order.options?.selectedGateway === option.gateway ? 'Resume' : 'Continue with'} {gateways[option.gateway]}
+          </button>}
         </li>)}
       </ul>
     </> : canCheckCheckout(order) && <p role="status">Checkout availability could not be checked. Refresh to retry.</p>}
   </li>;
+}
+
+function PayHereForm({ order, busy, onCancel, onSubmit }: {
+  order: BookingPayment; busy: boolean; onCancel: () => void; onSubmit: (billing: PayHereBilling) => void;
+}) {
+  const heading = useId();
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const value = (name: keyof PayHereBilling) => String(fields.get(name) ?? '').trim();
+    onSubmit({
+      firstName: value('firstName'), lastName: value('lastName'), phone: value('phone'),
+      address: value('address'), city: value('city'), country: value('country'),
+    });
+  }
+  return <form className="sl-checkout-billing" onSubmit={submit} aria-labelledby={heading}>
+    <h4 id={heading}>PayHere billing details</h4>
+    <p>{paymentPurposes[order.purpose]} · {money.format(order.amountMinor / 100)}</p>
+    <p>Enter your billing details, then use PayHere’s sandbox page for test card entry.</p>
+    <fieldset disabled={busy}>
+      <label className="mg-field">First name<input name="firstName" autoComplete="given-name" autoFocus maxLength={60} required /></label>
+      <label className="mg-field">Last name<input name="lastName" autoComplete="family-name" maxLength={60} required /></label>
+      <label className="mg-field">Phone<input name="phone" type="tel" autoComplete="tel" minLength={7} maxLength={27} required /></label>
+      <label className="mg-field">Billing address<input name="address" autoComplete="street-address" maxLength={200} required /></label>
+      <label className="mg-field">City<input name="city" autoComplete="address-level2" maxLength={100} required /></label>
+      <label className="mg-field">Country<input name="country" autoComplete="country-name" minLength={2} maxLength={80} required /></label>
+    </fieldset>
+    <div className="sl-checkout-controls">
+      <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
+      <button type="submit" className="btn-primary" disabled={busy}>Open PayHere sandbox</button>
+    </div>
+  </form>;
 }
 
 export default function ConnectedBookingPayments({ bookingId }: { bookingId: string }) {
@@ -32,6 +71,24 @@ export default function ConnectedBookingPayments({ bookingId }: { bookingId: str
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [payHereOrder, setPayHereOrder] = useState<BookingPayment | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState(false);
+  const checkoutRequest = useRef<AbortController | null>(null);
+  const checkoutTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      checkoutRequest.current?.abort();
+      checkoutRequest.current = null;
+      setStarting(false);
+      setPayHereOrder(null);
+      setStartError(false);
+      setAttempt(value => value + 1);
+    };
+    window.addEventListener('pageshow', restored);
+    return () => { window.removeEventListener('pageshow', restored); checkoutRequest.current?.abort(); };
+  }, []);
   useEffect(() => {
     if (!loadBookingPayments) return;
     const controller = new AbortController();
@@ -45,16 +102,54 @@ export default function ConnectedBookingPayments({ bookingId }: { bookingId: str
     return () => controller.abort();
   }, [bookingId, attempt]);
 
+  async function start(order: BookingPayment, gateway: Gateway, billing?: PayHereBilling) {
+    if (!sandboxCheckout || checkoutRequest.current) return;
+    const controller = new AbortController();
+    checkoutRequest.current = controller;
+    setStarting(true);
+    setStartError(false);
+    try {
+      const launch = await sandboxCheckout.start(order, gateway, billing, window.location.origin, controller.signal);
+      if (!controller.signal.aborted) openSandboxCheckout(launch);
+    } catch {
+      if (!controller.signal.aborted) {
+        setStartError(true);
+        setStarting(false);
+        checkoutRequest.current = null;
+      }
+    }
+  }
+
+  function choose(order: BookingPayment, gateway: Gateway) {
+    setStartError(false);
+    if (gateway === 'stripe') { void start(order, gateway); return; }
+    checkoutTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPayHereOrder(order);
+  }
+
+  function closeBilling() {
+    setPayHereOrder(null);
+    setStartError(false);
+    requestAnimationFrame(() => checkoutTrigger.current?.focus());
+  }
+
   return <section className="sl-booking-payments" aria-labelledby={heading} aria-busy={loading}>
     <div className="sl-payment-heading">
       <h3 id={heading}>Payment orders</h3>
-      <button type="button" className="btn-ghost" disabled={loading} onClick={() => setAttempt(value => value + 1)}>
+      <button type="button" className="btn-ghost" disabled={loading || starting} onClick={() => {
+        setPayHereOrder(null); setStartError(false); setAttempt(value => value + 1);
+      }}>
         Refresh payment options
       </button>
     </div>
+    {starting && <p role="status">Opening sandbox checkout…</p>}
+    {startError && <p role="alert">Sandbox checkout could not open. Refresh payment options or try again.</p>}
+    {payHereOrder && <PayHereForm order={payHereOrder} busy={starting} onCancel={closeBilling}
+      onSubmit={billing => void start(payHereOrder, 'payhere', billing)} />}
     {loading ? <p role="status">Loading payment information…</p>
       : failed ? <p role="alert">Payment information could not be loaded. Refresh to retry.</p>
-        : orders?.length ? <ul className="sl-payment-orders">{orders.map(order => <PaymentRow key={order.id} order={order} />)}</ul>
+        : orders?.length ? <ul className="sl-payment-orders">{orders.map(order => <PaymentRow key={order.id} order={order}
+          onCheckout={choose} disabled={starting || Boolean(payHereOrder)} />)}</ul>
           : <p>No payment orders for this booking yet.</p>}
   </section>;
 }

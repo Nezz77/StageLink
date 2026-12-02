@@ -37,3 +37,26 @@
 .sl-payment-gateways > li { min-width: 0; border-top: 1px solid var(--journey-line); padding-top: 10px; }
 .sl-payment-gateways > li > span { display: block; margin-top: 5px; font-size: 12px; }
 .sl-payment-gateways ul { padding-left: 16px; margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--journey-muted); }
+.sl-checkout-start { margin-top: 10px; max-width: 100%; min-height: 40px; font-size: 12px; }
+.sl-checkout-billing {
+  border: 1px solid var(--journey-line);
+  border-radius: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  background: var(--journey-tint);
+}
+.sl-checkout-billing h4 { margin: 0; font-size: 15px; }
+.sl-checkout-billing fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 0;
+  border: 0;
+}
+.sl-checkout-billing input { min-width: 0; width: 100%; }
+.sl-checkout-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.sl-checkout-controls button { min-height: 40px; }
+.sl-checkout-return { margin: 14px 0; padding: 16px; }
+.sl-checkout-return h2 { margin: 0; font-size: 18px; }
+.sl-checkout-return p { margin: 8px 0; }

@@ -17,7 +17,10 @@ export const checkoutReasons = {
   INSUFFICIENT_CHECKOUT_TIME: 'The booking starts too soon to open a new Stripe checkout.',
 } as const;
 
-type Gateway = keyof typeof gateways;
+export type Gateway = keyof typeof gateways;
+export type PayHereBilling = {
+  firstName: string; lastName: string; phone: string; address: string; city: string; country: string;
+};
 type CheckoutReason = keyof typeof checkoutReasons;
 type GatewayOption = {
   gateway: Gateway;
@@ -63,7 +66,8 @@ function checkout(value: unknown): CheckoutOptions {
       option.available !== (reasons.length === 0)) throw invalid();
     return { gateway: option.gateway, available: option.available, expiresAt: option.attemptExpiresAt, reasons };
   });
-  if (new Set(options.map(option => option.gateway)).size !== options.length) throw invalid();
+  if (new Set(options.map(option => option.gateway)).size !== options.length ||
+    (row.selectedGateway && options.some(option => option.gateway !== row.selectedGateway && option.available))) throw invalid();
   return { selectedGateway: row.selectedGateway, gateways: options };
 }
 
@@ -88,3 +92,95 @@ export function makeBookingPayments(request: (path: string, options?: ApiRequest
 }
 
 export const loadBookingPayments = configuredSessionApi ? makeBookingPayments(configuredSessionApi.request) : null;
+
+const payHereAction = 'https://sandbox.payhere.lk/pay/checkout';
+const payHereKeys = [
+  'merchant_id', 'order_id', 'amount', 'currency', 'hash', 'items', 'return_url', 'cancel_url', 'notify_url',
+  'first_name', 'last_name', 'email', 'phone', 'address', 'city', 'country',
+] as const;
+type PayHereFields = Record<typeof payHereKeys[number], string>;
+type CheckoutLaunch =
+  | { gateway: 'stripe'; url: string }
+  | { gateway: 'payhere'; action: typeof payHereAction; fields: PayHereFields };
+
+function checkoutReturnUrl(origin: string, orderId: string) {
+  const url = new URL('/', origin);
+  url.searchParams.set('paymentOrder', orderId);
+  return url.href;
+}
+
+export function checkoutReturnOrder(search: string) {
+  const values = new URLSearchParams(search).getAll('paymentOrder');
+  return values.length === 1 && uuid.test(values[0]!) ? values[0]! : null;
+}
+
+function safeHttps(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url : null;
+  } catch { return null; }
+}
+
+export function makeSandboxCheckout(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
+  return {
+    async start(order: BookingPayment, gateway: Gateway, billing: PayHereBilling | undefined, browserOrigin: string, signal: AbortSignal): Promise<CheckoutLaunch> {
+      if (!uuid.test(order.id) || !canCheckCheckout(order) ||
+        !order.options?.gateways.some(option => option.gateway === gateway && option.available) ||
+        (order.options.selectedGateway && order.options.selectedGateway !== gateway)) throw invalid();
+      if (gateway === 'stripe') {
+        const row = apiObject(await request('payment-orders/' + order.id + '/sessions/stripe', { method: 'POST', body: {}, signal }));
+        const url = typeof row.url === 'string' && row.url.length <= 2048 ? safeHttps(row.url) : null;
+        if (!url || url.origin !== 'https://checkout.stripe.com' ||
+          !/^\/c\/pay\/cs_test_[A-Za-z0-9_]+$/.test(url.pathname) || !isDate(row.expiresAt)) throw invalid();
+        return { gateway, url: url.href };
+      }
+
+      if (!billing) throw invalid();
+      const row = apiObject(await request('payment-orders/' + order.id + '/sessions', { method: 'POST', body: billing, signal }));
+      const fields = apiObject(row.fields);
+      if (row.action !== payHereAction || row.method !== 'POST' || !isDate(row.expiresAt) ||
+        Object.keys(fields).length !== payHereKeys.length || !payHereKeys.every(key => {
+          const value = fields[key];
+          return typeof value === 'string' && value.length > 0 && value.length <= 2048 && !/[\x00-\x1f\x7f]/.test(value);
+        })) throw invalid();
+      const values = fields as PayHereFields;
+      const returnUrl = checkoutReturnUrl(browserOrigin, order.id);
+      const notify = safeHttps(values.notify_url);
+      if (!/^\d{1,30}$/.test(values.merchant_id) || !uuid.test(values.order_id) || values.currency !== 'LKR' ||
+        values.amount !== (order.amountMinor / 100).toFixed(2) ||
+        !/^[A-Fa-f0-9]{32}$/.test(values.hash) || values.return_url !== returnUrl ||
+        values.cancel_url !== returnUrl || !notify || notify.pathname !== '/api/v1/payments/webhooks/payhere' ||
+        notify.search || notify.hash) throw invalid();
+      return { gateway, action: payHereAction, fields: values };
+    },
+    async status(orderId: string, signal: AbortSignal) {
+      if (!uuid.test(orderId)) throw invalid();
+      const row = apiObject(await request('payment-orders/' + orderId, { signal }));
+      if (row.id !== orderId || typeof row.bookingId !== 'string' || !uuid.test(row.bookingId)) throw invalid();
+      return { ...payment(row, row.bookingId), bookingId: row.bookingId };
+    },
+  };
+}
+
+export const sandboxCheckout = configuredSessionApi ? makeSandboxCheckout(configuredSessionApi.request) : null;
+
+export function openSandboxCheckout(launch: CheckoutLaunch) {
+  if (launch.gateway === 'stripe') {
+    window.location.assign(launch.url);
+    return;
+  }
+  const form = document.createElement('form');
+  form.action = launch.action;
+  form.method = 'post';
+  form.hidden = true;
+  for (const name of payHereKeys) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = launch.fields[name];
+    form.append(input);
+  }
+  document.body.append(form);
+  try { form.submit(); }
+  finally { form.remove(); }
+}
