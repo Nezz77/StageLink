@@ -2,6 +2,19 @@
 
 StageLink is a modern, high-performance marketplace platform connecting event organizers with performing artists, stage production crews, and professional equipment rentals. Built with **React 19**, **Vite 8**, **Tailwind CSS v4**, and **Framer Motion**, the application features rich micro-interactions, dark mode aesthetics, an animated authentication modal, real-time negotiation chat, and role-specific dashboards.
 
+## Connect the Vercel frontend to the StageLink API
+
+The frontend can run as a standalone demo. Connected mode uses the StageLink backend for authentication, member profiles, provider onboarding and review, payout destinations, customer catalog, and saved items.
+
+1. Deploy the StageLink API and worker with the backing services from the [backend hosting guide](https://github.com/Nezz77/StageLink-backend/blob/main/docs/backend/HOSTING.md).
+2. In Vercel set `VITE_STAGELINK_API_ORIGIN=same-origin` and `STAGELINK_API_UPSTREAM` to the deployed API's HTTPS origin. Use only the scheme and hostname, without `/api/v1`. Configure these variables separately for the deployment environment.
+3. Set `WEB_ORIGIN` on the API to the exact frontend HTTPS origin for that environment. Use a stable staging domain for end-to-end checks and the live domain for production. A different preview hostname needs an API configured to accept that origin.
+4. Redeploy and confirm that a request to `/api/v1/health/ready` through the frontend returns the API's JSON readiness response. Sign in, reload, and change a saved item to check that the session cookie and a protected write work through the rewrite.
+
+Vercel forwards only `/api/v1/*` to the configured backend. The browser uses the storefront origin for API calls, which preserves StageLink's strict session cookie and browser-origin checks. Payment webhooks still use the backend URLs configured with each payment provider. [Vercel rewrite documentation](https://vercel.com/docs/routing/rewrites)
+
+For local development, set `VITE_STAGELINK_API_ORIGIN` to the loopback URL of the running API and set the API's `WEB_ORIGIN` to the Vite URL. Use the same loopback hostname for both services.
+
 ---
 
 ## ⚡ Tech Stack
