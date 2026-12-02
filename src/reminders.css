@@ -12,6 +12,11 @@ html[data-theme="light"] :is(.sl-reminder-health,.sl-reminder-clock,.sl-reminder
 .sl-reminder-counts dd { margin: 5px 0 0; font-size: 21px; font-weight: 650; }
 .sl-connected-reminder-panel .sl-reminder-health { align-items: center; }
 .sl-reminder-load { margin-top: 14px; }
+.sl-campaign-list { padding: 0; list-style: none; }
+.sl-campaign-list .sl-reminder-row { grid-template-columns: minmax(92px, .8fr) minmax(0, 2fr) minmax(138px, 1fr); }
+.sl-campaign-message { padding: 14px; border-radius: 12px; border: 1px solid #a78bfa40; overflow-wrap: anywhere; }
+.sl-campaign-message h3 { font-size: 14px; }
 @media(max-width:480px) {
   .sl-connected-reminder-panel .sl-reminder-row > div:last-child { grid-template-columns: 1fr; }
+  .sl-campaign-list .sl-reminder-row, .sl-campaign-list .sl-reminder-row > div:last-child { grid-template-columns: minmax(0, 1fr); }
 }
