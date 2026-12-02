@@ -8,6 +8,7 @@ import ConnectedBookingPayments from './ConnectedBookingPayments';
 import ConnectedBookingDocuments from './ConnectedBookingDocuments';
 import ConnectedProviderDecision from './ConnectedProviderDecision';
 import ConnectedBookingConversation from './ConnectedBookingConversation';
+import ConnectedBookingLifecycle from './ConnectedBookingLifecycle';
 import '../journey.css';
 
 const date = new Intl.DateTimeFormat('en-LK', {
@@ -46,6 +47,7 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
   const [journey, setJourney] = useState<Journey | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const refreshJourney = useCallback(() => setAttempt(value => value + 1), []);
   const [conversationOpen, setConversationOpen] = useState(false);
   const conversationId = useId();
   useEffect(() => {
@@ -56,12 +58,24 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
   }, []);
   useEffect(() => {
     if (!connectedBookings) return;
+    const api = connectedBookings;
     const controller = new AbortController();
-    setError('');
-    connectedBookings.journey(booking.id, controller.signal).then(result => {
-      if (!controller.signal.aborted) setJourney(result);
-    }).catch(issue => { if (!controller.signal.aborted) setError(message(issue)); });
-    return () => controller.abort();
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const result = await api.journey(booking.id, controller.signal);
+        if (!controller.signal.aborted) { setJourney(result); setError(''); }
+      } catch (issue) {
+        if (!controller.signal.aborted) setError(message(issue));
+      } finally {
+        loading = false;
+      }
+    }
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
   }, [booking.id, booking.revision, attempt]);
   return <dialog ref={dialog} className="sl-booking-drawer" aria-labelledby={dialogTitle}
     onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -78,8 +92,9 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
         <div><dt>{booking.kind === 'gig' ? 'Performances' : 'Rental quantity'}</dt><dd>{booking.quantity}</dd></div>
       </dl>
       {booking.state === 'held' && !journey?.cancelledAt && <p className="pw-muted">Reservation held until {dateLabel(booking.holdExpiresAt)}.</p>}
-      {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => setAttempt(value => value + 1)}>Try again</button></p>
+      {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={refreshJourney}>Try again</button></p>
         : journey ? <Milestones booking={booking} journey={journey} /> : <p role="status">Loading booking milestones…</p>}
+      {!error && journey && <ConnectedBookingLifecycle booking={booking} journey={journey} onRefresh={refreshJourney} />}
       {provider && <ConnectedProviderDecision booking={booking} onUpdate={onUpdate} />}
       <button className="btn-ghost sl-conversation-toggle" type="button" aria-expanded={conversationOpen}
         aria-controls={conversationId} onClick={() => setConversationOpen(open => !open)}>
@@ -90,7 +105,7 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
           onPayments={!provider && journey?.agreed ? () => payments.current?.focus() : undefined} />}
       </div>
       {!provider && journey?.agreed && <div ref={payments} tabIndex={-1}>
-        <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} />
+        <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} completionReportedAt={journey.reportedAt} />
       </div>}
       {!provider && journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
     </div>
