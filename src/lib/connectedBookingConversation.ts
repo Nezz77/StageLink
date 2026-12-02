@@ -1,6 +1,6 @@
 import { configuredSessionApi } from './apiSession.ts';
 import { ApiError, apiObject, type ApiRequest } from './apiTransport.ts';
-import type { BookingSummary } from './connectedBookings.ts';
+import type { BookingSummary, QuoteDepositPolicy } from './connectedBookings.ts';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const maxSequence = '9223372036854775807';
@@ -22,6 +22,20 @@ export type ChatMessage = {
   id: string; authorId: string; body: string; createdAt: string;
   attachments: { id: string; filename: string; mime: string; bytes: number }[];
 };
+
+export function quoteAmounts(totalMinor: number, policy: QuoteDepositPolicy | null) {
+  const deposit = policy?.mode === 'fixed' ? policy.amountMinor
+    : policy?.mode === 'percentage' ? Math.floor((totalMinor * policy.basisPoints + 5000) / 10000)
+      : policy?.mode === 'none' ? 0 : null;
+  return { advance: Math.ceil(totalMinor / 2), deposit };
+}
+
+export function parseQuotePrice(value: string) {
+  const match = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(value.trim());
+  if (!match) return null;
+  const amount = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return amount <= 100_000_000 ? amount : null;
+}
 
 function line(value: unknown): QuoteLine {
   const row = apiObject(value);

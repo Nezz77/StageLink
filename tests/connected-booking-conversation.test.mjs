@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { makeBookingConversation } from '../src/lib/connectedBookingConversation.ts';
+import { makeBookingConversation, parseQuotePrice, quoteAmounts } from '../src/lib/connectedBookingConversation.ts';
 
 const bookingId = 'c48a77bc-4796-4aa6-89f6-fae842048406';
 const quoteId = 'b3993ad6-7590-4e45-9fb2-c879df707585';
@@ -17,6 +17,15 @@ const lines = [
 const terms = 'Three-hour performance with venue load-in.';
 const quote = { id: quoteId, bookingId, authorId: providerId, version: 1, totalMinor: 6_000_000, currency: 'LKR', terms, lines, createdAt, status: 'pending' };
 const chat = { id: '1', authorId: customerId, body: 'Is sound gear included?', createdAt, attachments: [] };
+
+test('quote prices preserve cents and match server rounding for advance and percentage deposits', () => {
+  assert.equal(parseQuotePrice('45000.01'), 4_500_001);
+  assert.equal(parseQuotePrice('15000.1'), 1_500_010);
+  assert.equal(parseQuotePrice('0.005'), null);
+  assert.equal(parseQuotePrice('1000000.01'), null);
+  assert.deepEqual(quoteAmounts(6_000_001, { mode: 'percentage', basisPoints: 2000 }), { advance: 3_000_001, deposit: 1_200_000 });
+  assert.deepEqual(quoteAmounts(101, { mode: 'fixed', amountMinor: 250 }), { advance: 51, deposit: 250 });
+});
 
 test('formal quote and acceptance retain the participants, booking revision and agreement reference', async () => {
   const operations = makeBookingConversation(async (path, request) => {

@@ -10,6 +10,7 @@ export const bookingStatus = {
   cancelled: 'Cancelled',
 } as const;
 export type BookingState = keyof typeof bookingStatus;
+export type QuoteDepositPolicy = { mode: 'none' } | { mode: 'fixed'; amountMinor: number } | { mode: 'percentage'; basisPoints: number };
 export type BookingSummary = {
   id: string;
   customerId: string;
@@ -23,6 +24,7 @@ export type BookingSummary = {
   holdExpiresAt: string;
   subtotalMinor: number | null;
   quantity: number;
+  depositPolicy: QuoteDepositPolicy | null;
 };
 export type ProviderDecision = 'accepted' | 'rejected';
 export type Journey = {
@@ -40,6 +42,22 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const isId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);
 const isDate = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
+function quoteDepositPolicy(value: unknown): QuoteDepositPolicy | null {
+  if (!value || typeof value !== 'object') return null;
+  const policy = value as Record<string, unknown>;
+  if (policy.currency !== 'LKR') return null;
+  if (policy.mode === 'none') return { mode: 'none' };
+  if (policy.mode === 'fixed' && typeof policy.amountMinor === 'number' &&
+    Number.isInteger(policy.amountMinor) && policy.amountMinor > 0 && policy.amountMinor <= 100_000_000) {
+    return { mode: 'fixed', amountMinor: policy.amountMinor };
+  }
+  if (policy.mode === 'percentage' && policy.basis === 'rental_subtotal' && typeof policy.basisPoints === 'number' &&
+    Number.isInteger(policy.basisPoints) && policy.basisPoints > 0 && policy.basisPoints <= 10_000) {
+    return { mode: 'percentage', basisPoints: policy.basisPoints };
+  }
+  return null;
+}
+
 function booking(value: unknown): BookingSummary {
   const row = apiObject(value);
   const snapshot = apiObject(row.snapshot);
@@ -56,7 +74,7 @@ function booking(value: unknown): BookingSummary {
   return { id: row.id, customerId: row.customerId, providerId: row.providerId, revision: row.revision,
     kind: row.targetKind, title: snapshot.title,
     state: row.state as BookingState, startsAt: row.startsAt, endsAt: row.endsAt,
-    holdExpiresAt: row.holdExpiresAt, subtotalMinor: amount, quantity };
+    holdExpiresAt: row.holdExpiresAt, subtotalMinor: amount, quantity, depositPolicy: quoteDepositPolicy(snapshot.depositPolicy) };
 }
 
 export function makeConnectedBookings(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
