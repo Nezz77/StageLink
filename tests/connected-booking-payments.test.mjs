@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkoutReturnOrder, makeBookingPayments, makeSandboxCheckout } from '../src/lib/connectedBookingPayments.ts';
+import { checkoutReturnOrder, makeBookingPayments, makePaymentOrderOptions, makeSandboxCheckout } from '../src/lib/connectedBookingPayments.ts';
 
 const bookingId = 'c48a77bc-4796-4aa6-89f6-fae842048406';
 const advance = { id: 'b3993ad6-7590-4e45-9fb2-c879df707585', bookingId, purpose: 'advance', amountMinor: 3_000_000, currency: 'LKR', status: 'pending' };
@@ -127,4 +127,36 @@ test('checkout return only trusts an exact order ID and reads status from the AP
   assert.equal((await checkout.status(advance.id, signal)).status, 'pending');
   const unexpected = makeSandboxCheckout(async () => deposit);
   await assert.rejects(unexpected.status(advance.id, signal), { code: 'INVALID_API_RESPONSE' });
+});
+
+test('preparing a payment uses the amount computed by StageLink and sends only the purpose', async () => {
+  const item = { purpose: 'advance', amountMinor: advance.amountMinor };
+  const options = makePaymentOrderOptions(async (path, request) => {
+    if (path.endsWith('/payment-order-options')) {
+      assert.equal(path, 'bookings/' + bookingId + '/payment-order-options');
+      assert.deepEqual(request, { signal });
+      return { bookingId, checkedAt, currency: 'LKR', items: [item] };
+    }
+    assert.equal(path, orderPath);
+    assert.deepEqual(request, { method: 'POST', body: { purpose: item.purpose }, signal });
+    return advance;
+  });
+  assert.deepEqual(await options.list(bookingId, signal), [item]);
+  const order = await options.create(bookingId, item.purpose, signal);
+  assert.equal(order.amountMinor, item.amountMinor);
+  assert.equal(order.id, advance.id);
+});
+
+test('payment preparation refuses unrelated, nonpositive and duplicate options', async () => {
+  const item = { purpose: 'advance', amountMinor: advance.amountMinor };
+  const valid = { bookingId, checkedAt, currency: 'LKR', items: [item] };
+  for (const response of [
+    { ...valid, bookingId: deposit.id }, { ...valid, items: [{ ...item, amountMinor: 0 }] },
+    { ...valid, items: [item, item] }, { ...valid, currency: 'USD' },
+  ]) {
+    const options = makePaymentOrderOptions(async () => response);
+    await assert.rejects(options.list(bookingId, signal), { code: 'INVALID_API_RESPONSE' });
+  }
+  const options = makePaymentOrderOptions(async () => deposit);
+  await assert.rejects(options.create(bookingId, 'advance', signal), { code: 'INVALID_API_RESPONSE' });
 });

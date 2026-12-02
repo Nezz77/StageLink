@@ -60,3 +60,6 @@
 .sl-checkout-return { margin: 14px 0; padding: 16px; }
 .sl-checkout-return h2 { margin: 0; font-size: 18px; }
 .sl-checkout-return p { margin: 8px 0; }
+.sl-prepare-payments { margin-top: 16px; }
+.sl-prepare-payments h4 { margin: 0; font-size: 15px; }
+.sl-prepare-payments .sl-checkout-start { margin-top: 0; }
