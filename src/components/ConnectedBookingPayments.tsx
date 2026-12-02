@@ -66,7 +66,7 @@ function PayHereForm({ order, busy, onCancel, onSubmit }: {
   </form>;
 }
 
-export default function ConnectedBookingPayments({ bookingId }: { bookingId: string }) {
+export default function ConnectedBookingPayments({ bookingId, completionReportedAt }: { bookingId: string; completionReportedAt?: string | null }) {
   const heading = useId();
   const { account } = useBackendAccount();
   const [orders, setOrders] = useState<BookingPayment[] | null>(null);
@@ -111,7 +111,7 @@ export default function ConnectedBookingPayments({ bookingId }: { bookingId: str
       if (!controller.signal.aborted) setFailed(true);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [bookingId, attempt]);
+  }, [bookingId, attempt, completionReportedAt]);
   useEffect(() => {
     if (!paymentOrderOptions) return;
     const controller = new AbortController();
@@ -123,7 +123,7 @@ export default function ConnectedBookingPayments({ bookingId }: { bookingId: str
       if (!controller.signal.aborted) setOptionsFailed(true);
     });
     return () => controller.abort();
-  }, [bookingId, attempt]);
+  }, [bookingId, attempt, completionReportedAt]);
 
   async function prepare(option: PaymentOrderOption) {
     if (!account?.emailVerified || !paymentOrderOptions || orderRequest.current) return;
