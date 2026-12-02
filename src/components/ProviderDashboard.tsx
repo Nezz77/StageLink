@@ -12,6 +12,7 @@ import AvailabilityEditor from './AvailabilityEditor';
 import CasePortal from './CasePortal';
 import { Landmark, ShieldCheck, LifeBuoy } from 'lucide-react';
 import ListingManager from './ListingManager';
+import ConnectedRentalListings from './ConnectedRentalListings';
 import MemberProfile from './MemberProfile';
 import PortfolioManager from './PortfolioManager';
 import ProviderFinances from './ProviderFinances';
@@ -47,9 +48,11 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
   });
   const rentals = bookings.filter(record => ['accepted', 'active', 'completed'].includes(record.status) && (rentalFilter === 'all' || (rentalFilter === 'active' ? record.status !== 'completed' : record.status === 'completed')) && `${record.event} ${record.id}`.toLowerCase().includes(search.toLowerCase()));
   const showConnectedDesk = connected && account?.activeRole === role && (tab === 'bookingdesk' || tab === 'requests');
-  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk}>
+  const showConnectedInventory = connected && account?.activeRole === 'renter' && role === 'renter' && tab === 'inventory';
+  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory}>
     {showConnectedDesk ? <ConnectedBookings key={account.id + ':' + tab} accountId={account.id} providerRole={role}
-      initialStatus={tab === 'requests' ? 'held' : ''} /> : <div className="mg-page">
+      initialStatus={tab === 'requests' ? 'held' : ''} /> : showConnectedInventory
+      ? <ConnectedRentalListings key={account.id} initiallyNew={newListing} /> : <div className="mg-page">
       <p className="mg-session-note">Demo workspace · Changes and saved drafts stay in this tab until refresh.</p>
       {tab === 'overview' && <><DashboardIntro eyebrow={artist ? 'YOUR ARTIST STUDIO' : 'RENTAL OPERATIONS'} title={artist ? 'The stage is' : 'Behind the'} emphasis={artist ? `yours, ${profile.name.split(' ')[0]}.` : 'great nights.'} description={artist ? 'Your next set, your next booking, and the work behind the music.' : 'Your equipment and events, ready for the next production.'} action={<button className="btn-primary" onClick={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }}><Plus size={16} />{artist ? 'Create a gig' : 'Add equipment'}</button>} />
         <section className="mg-provider-hero"><div><span className="sl-eyebrow">{artist ? 'ON THE BILL / ARTIST' : 'BACKSTAGE / RENTAL PARTNER'}</span><h2>{profile.name}</h2><p>{profile.specialty} · {profile.city}</p><div className="mg-actions"><button className="btn-ghost" onClick={() => setTab('profile')}>Edit profile<ArrowUpRight size={16} /></button><button className="btn-ghost" onClick={() => onOpenWorkspace('calendar')}>View calendar<CalendarDays size={16} /></button></div></div><div className="mg-hero-symbol" aria-hidden="true">{artist ? (<div className="mg-cd-disk"><div className="mg-cd-art"><img src="https://images.unsplash.com/photo-1511192336575-5a79af67a629?w=400&h=400&fit=crop" alt="album art" /></div><div className="mg-cd-label"><div className="mg-cd-label-text"><span>ARIA<br />NOVA</span></div></div><div className="mg-cd-spindle" /><div className="mg-cd-shine" /></div>) : (<Package />)}</div></section>
