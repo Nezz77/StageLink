@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays, Check, X } from 'lucide-react';
 import { ApiError } from '../lib/apiTransport';
 import { bookingStatus, connectedBookings, type BookingState, type BookingSummary, type Journey } from '../lib/connectedBookings';
@@ -7,6 +7,8 @@ import { Badge, Empty } from './DashboardUI';
 import ConnectedBookingPayments from './ConnectedBookingPayments';
 import ConnectedBookingDocuments from './ConnectedBookingDocuments';
 import ConnectedProviderDecision from './ConnectedProviderDecision';
+import ConnectedBookingConversation from './ConnectedBookingConversation';
+import ConnectedBookingLifecycle from './ConnectedBookingLifecycle';
 import '../journey.css';
 
 const date = new Intl.DateTimeFormat('en-LK', {
@@ -40,10 +42,14 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
   booking: BookingSummary; provider: boolean; onClose: () => void; onUpdate: (updated: BookingSummary) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const payments = useRef<HTMLDivElement>(null);
   const dialogTitle = useId();
   const [journey, setJourney] = useState<Journey | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const refreshJourney = useCallback(() => setAttempt(value => value + 1), []);
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const conversationId = useId();
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = dialog.current;
@@ -52,12 +58,24 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
   }, []);
   useEffect(() => {
     if (!connectedBookings) return;
+    const api = connectedBookings;
     const controller = new AbortController();
-    setError('');
-    connectedBookings.journey(booking.id, controller.signal).then(result => {
-      if (!controller.signal.aborted) setJourney(result);
-    }).catch(issue => { if (!controller.signal.aborted) setError(message(issue)); });
-    return () => controller.abort();
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const result = await api.journey(booking.id, controller.signal);
+        if (!controller.signal.aborted) { setJourney(result); setError(''); }
+      } catch (issue) {
+        if (!controller.signal.aborted) setError(message(issue));
+      } finally {
+        loading = false;
+      }
+    }
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
   }, [booking.id, booking.revision, attempt]);
   return <dialog ref={dialog} className="sl-booking-drawer" aria-labelledby={dialogTitle}
     onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -74,10 +92,21 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
         <div><dt>{booking.kind === 'gig' ? 'Performances' : 'Rental quantity'}</dt><dd>{booking.quantity}</dd></div>
       </dl>
       {booking.state === 'held' && !journey?.cancelledAt && <p className="pw-muted">Reservation held until {dateLabel(booking.holdExpiresAt)}.</p>}
-      {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => setAttempt(value => value + 1)}>Try again</button></p>
+      {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={refreshJourney}>Try again</button></p>
         : journey ? <Milestones booking={booking} journey={journey} /> : <p role="status">Loading booking milestones…</p>}
+      {!error && journey && <ConnectedBookingLifecycle booking={booking} journey={journey} onRefresh={refreshJourney} />}
       {provider && <ConnectedProviderDecision booking={booking} onUpdate={onUpdate} />}
-      {!provider && journey?.agreed && <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} />}
+      <button className="btn-ghost sl-conversation-toggle" type="button" aria-expanded={conversationOpen}
+        aria-controls={conversationId} onClick={() => setConversationOpen(open => !open)}>
+        {conversationOpen ? 'Hide booking conversation' : 'Open booking conversation'}
+      </button>
+      <div id={conversationId} hidden={!conversationOpen}>{conversationOpen &&
+        <ConnectedBookingConversation booking={booking} onUpdate={onUpdate}
+          onPayments={!provider && journey?.agreed ? () => payments.current?.focus() : undefined} />}
+      </div>
+      {!provider && journey?.agreed && <div ref={payments} tabIndex={-1}>
+        <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} completionReportedAt={journey.reportedAt} />
+      </div>}
       {!provider && journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
     </div>
   </dialog>;
@@ -165,13 +194,13 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
     void load();
     return () => { active.current?.abort(); active.current = null; };
   }, [accountId, status, providerRole]);
-  function updateBooking(updated: BookingSummary) {
+  const updateBooking = useCallback((updated: BookingSummary) => {
     setSelected(updated);
     setPage(previous => previous && ({
       ...previous,
       items: previous.items.flatMap(item => item.id !== updated.id ? [item] : !status || status === updated.state ? [updated] : []),
     }));
-  }
+  }, [status]);
   const items = [...(page?.items ?? [])].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   return <>
     {paymentReturnId && onDismissPaymentReturn && <CheckoutReturnSummary key={paymentReturnId} accountId={accountId} orderId={paymentReturnId}
