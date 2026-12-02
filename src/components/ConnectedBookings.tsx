@@ -5,6 +5,7 @@ import { bookingStatus, connectedBookings, type BookingState, type BookingSummar
 import { paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment } from '../lib/connectedBookingPayments';
 import { Badge, Empty } from './DashboardUI';
 import ConnectedBookingPayments from './ConnectedBookingPayments';
+import ConnectedBookingDocuments from './ConnectedBookingDocuments';
 import '../journey.css';
 
 const date = new Intl.DateTimeFormat('en-LK', {
@@ -72,7 +73,8 @@ function JourneyDrawer({ booking, onClose }: { booking: BookingSummary; onClose:
       {booking.state === 'held' && !journey?.cancelledAt && <p className="pw-muted">Reservation held until {dateLabel(booking.holdExpiresAt)}.</p>}
       {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => setAttempt(value => value + 1)}>Try again</button></p>
         : journey ? <Milestones booking={booking} journey={journey} /> : <p role="status">Loading booking milestones…</p>}
-      {journey?.agreed && <ConnectedBookingPayments key={booking.id} bookingId={booking.id} />}
+      {journey?.agreed && <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} />}
+      {journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
     </div>
   </dialog>;
 }
