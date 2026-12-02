@@ -6,7 +6,7 @@ import SmsPreferences from './components/SmsPreferences'
 import AccountEmailAction from './components/AccountEmailAction'
 import { BackendAccountProvider } from './lib/BackendAccountContext'
 import { emailActionFromHash } from './lib/emailAction'
-import { configuredSmsApiOrigin, smsPreferencesPath } from './lib/smsPreferences'
+import { smsPreferencesPath } from './lib/smsPreferences'
 import './index.css'
 import './auth-connection.css'
 
@@ -27,8 +27,9 @@ function Root() {
     return () => window.removeEventListener('hashchange', read, true)
   }, [])
   document.title = emailAction ? 'Account confirmation | StageLink' : smsPage ? 'SMS preferences | StageLink' : 'StageLink'
-  return emailAction ? <BackendAccountProvider><AccountEmailAction key={emailRoute?.version} action={emailAction} /></BackendAccountProvider> :
-    smsPage ? <SmsPreferences apiOrigin={configuredSmsApiOrigin} /> :
-    <BackendAccountProvider><App /><Analytics /></BackendAccountProvider>
+  return <BackendAccountProvider>
+    {emailAction ? <AccountEmailAction key={emailRoute?.version} action={emailAction} /> :
+      smsPage ? <SmsPreferences /> : <><App /><Analytics /></>}
+  </BackendAccountProvider>
 }
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><Root /></React.StrictMode>)
