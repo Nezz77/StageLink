@@ -5,6 +5,7 @@ import AdminPayments from './AdminPayments';
 import AdminAIEngine from './AdminAIEngine';
 import AdminAnalytics from './AdminAnalytics';
 import ConnectedCompletionReviews from './ConnectedCompletionReviews';
+import ConnectedDepositClaimReview from './ConnectedDepositClaimReview';
 import AdminReviewDesk from './AdminReviewDesk';
 import ProviderProfileReview from './ProviderProfileReview';
 import SystemControls from './SystemControls';
@@ -27,6 +28,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     { id: 'verification', icon: ShieldCheck, label: 'Verification', count: pending('verification') },
     ...(account?.activeRole === 'admin' ? [
       { id: 'completion-review', icon: ClipboardCheck, label: 'Completion review' },
+      { id: 'deposit-claims', icon: ClipboardCheck, label: 'Deposit claims' },
       { id: 'provider-reviews', icon: UsersRound, label: 'Provider profiles' },
       { id: 'payout-destinations', icon: CreditCard, label: 'Payout destinations' },
     ] : []),
@@ -40,6 +42,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     {activeTab === 'ai-engine' && <AdminAIEngine />}
     {activeTab === 'system' && <SystemControls />}
     {activeTab === 'completion-review' && account?.activeRole === 'admin' && <ConnectedCompletionReviews key={account.id} />}
+    {activeTab === 'deposit-claims' && account?.activeRole === 'admin' && <ConnectedDepositClaimReview key={account.id} />}
     {activeTab === 'provider-reviews' && account?.activeRole === 'admin' && <ProviderProfileReview account={account} />}
     {activeTab === 'payout-destinations' && account?.activeRole === 'admin' && <ProviderProfileReview account={account} payout />}
   </DashboardShell>;
