@@ -10,9 +10,12 @@ export const bookingStatus = {
   cancelled: 'Cancelled',
 } as const;
 export type BookingState = keyof typeof bookingStatus;
+export type QuoteDepositPolicy = { mode: 'none' } | { mode: 'fixed'; amountMinor: number } | { mode: 'percentage'; basisPoints: number };
 export type BookingSummary = {
   id: string;
   customerId: string;
+  providerId: string;
+  revision: number;
   kind: 'gig' | 'rental';
   title: string;
   state: BookingState;
@@ -21,7 +24,9 @@ export type BookingSummary = {
   holdExpiresAt: string;
   subtotalMinor: number | null;
   quantity: number;
+  depositPolicy: QuoteDepositPolicy | null;
 };
+export type ProviderDecision = 'accepted' | 'rejected';
 export type Journey = {
   agreed: boolean;
   advancePaid: boolean;
@@ -37,47 +42,78 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const isId = (value: unknown): value is string => typeof value === 'string' && uuid.test(value);
 const isDate = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
+function quoteDepositPolicy(value: unknown): QuoteDepositPolicy | null {
+  if (!value || typeof value !== 'object') return null;
+  const policy = value as Record<string, unknown>;
+  if (policy.currency !== 'LKR') return null;
+  if (policy.mode === 'none') return { mode: 'none' };
+  if (policy.mode === 'fixed' && typeof policy.amountMinor === 'number' &&
+    Number.isInteger(policy.amountMinor) && policy.amountMinor > 0 && policy.amountMinor <= 100_000_000) {
+    return { mode: 'fixed', amountMinor: policy.amountMinor };
+  }
+  if (policy.mode === 'percentage' && policy.basis === 'rental_subtotal' && typeof policy.basisPoints === 'number' &&
+    Number.isInteger(policy.basisPoints) && policy.basisPoints > 0 && policy.basisPoints <= 10_000) {
+    return { mode: 'percentage', basisPoints: policy.basisPoints };
+  }
+  return null;
+}
+
 function booking(value: unknown): BookingSummary {
   const row = apiObject(value);
   const snapshot = apiObject(row.snapshot);
   const amount = snapshot.subtotalMinor;
   const quantity = snapshot.quantity;
-  if (!isId(row.id) || !isId(row.customerId) ||
+  if (!isId(row.id) || !isId(row.customerId) || !isId(row.providerId) ||
+      typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 1 || row.revision > 2_147_483_647 ||
       (row.targetKind !== 'gig' && row.targetKind !== 'rental') ||
       typeof row.state !== 'string' || !Object.prototype.hasOwnProperty.call(bookingStatus, row.state) ||
       !isDate(row.startsAt) || !isDate(row.endsAt) || !isDate(row.holdExpiresAt) ||
       typeof snapshot.title !== 'string' || !snapshot.title.trim() || snapshot.currency !== 'LKR' ||
       (amount !== null && (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0)) ||
       typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 1) throw invalid();
-  return { id: row.id, customerId: row.customerId, kind: row.targetKind, title: snapshot.title,
+  return { id: row.id, customerId: row.customerId, providerId: row.providerId, revision: row.revision,
+    kind: row.targetKind, title: snapshot.title,
     state: row.state as BookingState, startsAt: row.startsAt, endsAt: row.endsAt,
-    holdExpiresAt: row.holdExpiresAt, subtotalMinor: amount, quantity };
+    holdExpiresAt: row.holdExpiresAt, subtotalMinor: amount, quantity, depositPolicy: quoteDepositPolicy(snapshot.depositPolicy) };
 }
 
-const request: ((path: string, options?: ApiRequest) => Promise<unknown>) | undefined = configuredSessionApi?.request;
-export const connectedBookings = request ? {
-  async detail(id: string, signal: AbortSignal): Promise<BookingSummary> {
-    if (!isId(id)) throw invalid();
-    const result = booking(await request('bookings/' + id, { signal }));
-    if (result.id !== id) throw invalid();
-    return result;
-  },
-  async page(status: BookingState | '', cursor: string | undefined, signal: AbortSignal) {
-    const row = apiObject(await request('me/bookings', { query: { status: status || undefined, cursor }, signal }));
-    if (!Array.isArray(row.items) || (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();
-    return { items: row.items.map(booking), nextCursor: row.nextCursor };
-  },
-  async journey(id: string, signal: AbortSignal): Promise<Journey> {
-    const row = apiObject(await request('bookings/' + id + '/journey', { signal }));
-    const checkIn = row.checkIn === null ? null : apiObject(row.checkIn).recordedAt;
-    const report = row.completion === null ? null : apiObject(row.completion);
-    const reportedAt = report === null ? null : report.reportedAt;
-    const verifiedAt = report === null ? null : report.verifiedAt;
-    if (row.bookingId !== id || typeof row.agreed !== 'boolean' || typeof row.advancePaid !== 'boolean' ||
-        typeof row.overtimePending !== 'boolean' || (row.cancelledAt !== null && !isDate(row.cancelledAt)) ||
-        (checkIn !== null && !isDate(checkIn)) || (reportedAt !== null && !isDate(reportedAt)) ||
-        (verifiedAt !== null && !isDate(verifiedAt))) throw invalid();
-    return { agreed: row.agreed, advancePaid: row.advancePaid, cancelledAt: row.cancelledAt,
-      checkedInAt: checkIn, reportedAt, verifiedAt, overtimePending: row.overtimePending };
-  },
-} : null;
+export function makeConnectedBookings(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
+  return {
+    async detail(id: string, signal: AbortSignal): Promise<BookingSummary> {
+      if (!isId(id)) throw invalid();
+      const result = booking(await request('bookings/' + id, { signal }));
+      if (result.id !== id) throw invalid();
+      return result;
+    },
+    async page(status: BookingState | '', cursor: string | undefined, signal: AbortSignal) {
+      const row = apiObject(await request('me/bookings', { query: { status: status || undefined, cursor }, signal }));
+      if (!Array.isArray(row.items) || (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();
+      return { items: row.items.map(booking), nextCursor: row.nextCursor };
+    },
+    async decide(item: BookingSummary, providerId: string, decision: ProviderDecision, note: string, signal: AbortSignal) {
+      const reason = note.trim();
+      if (!isId(item.id) || !isId(providerId) || item.providerId !== providerId || item.state !== 'held' ||
+        (decision !== 'accepted' && decision !== 'rejected') || reason.length > 500) throw invalid();
+      const result = booking(await request('bookings/' + item.id + '/provider-decisions', {
+        method: 'POST', body: { revision: item.revision, decision, reason }, signal,
+      }));
+      if (result.id !== item.id || result.providerId !== providerId || result.customerId !== item.customerId ||
+        result.kind !== item.kind || result.revision <= item.revision || result.state !== decision) throw invalid();
+      return result;
+    },
+    async journey(id: string, signal: AbortSignal): Promise<Journey> {
+      const row = apiObject(await request('bookings/' + id + '/journey', { signal }));
+      const checkIn = row.checkIn === null ? null : apiObject(row.checkIn).recordedAt;
+      const report = row.completion === null ? null : apiObject(row.completion);
+      const reportedAt = report === null ? null : report.reportedAt;
+      const verifiedAt = report === null ? null : report.verifiedAt;
+      if (row.bookingId !== id || typeof row.agreed !== 'boolean' || typeof row.advancePaid !== 'boolean' ||
+          typeof row.overtimePending !== 'boolean' || (row.cancelledAt !== null && !isDate(row.cancelledAt)) ||
+          (checkIn !== null && !isDate(checkIn)) || (reportedAt !== null && !isDate(reportedAt)) ||
+          (verifiedAt !== null && !isDate(verifiedAt))) throw invalid();
+      return { agreed: row.agreed, advancePaid: row.advancePaid, cancelledAt: row.cancelledAt,
+        checkedInAt: checkIn, reportedAt, verifiedAt, overtimePending: row.overtimePending };
+    },
+  };
+}
+export const connectedBookings = configuredSessionApi ? makeConnectedBookings(configuredSessionApi.request) : null;

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays, Check, X } from 'lucide-react';
 import { ApiError } from '../lib/apiTransport';
 import { bookingStatus, connectedBookings, type BookingState, type BookingSummary, type Journey } from '../lib/connectedBookings';
@@ -6,6 +6,9 @@ import { paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment 
 import { Badge, Empty } from './DashboardUI';
 import ConnectedBookingPayments from './ConnectedBookingPayments';
 import ConnectedBookingDocuments from './ConnectedBookingDocuments';
+import ConnectedProviderDecision from './ConnectedProviderDecision';
+import ConnectedBookingConversation from './ConnectedBookingConversation';
+import ConnectedBookingLifecycle from './ConnectedBookingLifecycle';
 import '../journey.css';
 
 const date = new Intl.DateTimeFormat('en-LK', {
@@ -35,12 +38,18 @@ function Milestones({ booking, journey }: { booking: BookingSummary; journey: Jo
   </section>;
 }
 
-function JourneyDrawer({ booking, onClose }: { booking: BookingSummary; onClose: () => void }) {
+function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
+  booking: BookingSummary; provider: boolean; onClose: () => void; onUpdate: (updated: BookingSummary) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const payments = useRef<HTMLDivElement>(null);
   const dialogTitle = useId();
   const [journey, setJourney] = useState<Journey | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const refreshJourney = useCallback(() => setAttempt(value => value + 1), []);
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const conversationId = useId();
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = dialog.current;
@@ -49,13 +58,25 @@ function JourneyDrawer({ booking, onClose }: { booking: BookingSummary; onClose:
   }, []);
   useEffect(() => {
     if (!connectedBookings) return;
+    const api = connectedBookings;
     const controller = new AbortController();
-    setError('');
-    connectedBookings.journey(booking.id, controller.signal).then(result => {
-      if (!controller.signal.aborted) setJourney(result);
-    }).catch(issue => { if (!controller.signal.aborted) setError(message(issue)); });
-    return () => controller.abort();
-  }, [booking.id, attempt]);
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const result = await api.journey(booking.id, controller.signal);
+        if (!controller.signal.aborted) { setJourney(result); setError(''); }
+      } catch (issue) {
+        if (!controller.signal.aborted) setError(message(issue));
+      } finally {
+        loading = false;
+      }
+    }
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 15_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [booking.id, booking.revision, attempt]);
   return <dialog ref={dialog} className="sl-booking-drawer" aria-labelledby={dialogTitle}
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <header className="sl-drawer-header">
@@ -71,10 +92,22 @@ function JourneyDrawer({ booking, onClose }: { booking: BookingSummary; onClose:
         <div><dt>{booking.kind === 'gig' ? 'Performances' : 'Rental quantity'}</dt><dd>{booking.quantity}</dd></div>
       </dl>
       {booking.state === 'held' && !journey?.cancelledAt && <p className="pw-muted">Reservation held until {dateLabel(booking.holdExpiresAt)}.</p>}
-      {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => setAttempt(value => value + 1)}>Try again</button></p>
+      {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={refreshJourney}>Try again</button></p>
         : journey ? <Milestones booking={booking} journey={journey} /> : <p role="status">Loading booking milestones…</p>}
-      {journey?.agreed && <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} />}
-      {journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
+      {!error && journey && <ConnectedBookingLifecycle booking={booking} journey={journey} onRefresh={refreshJourney} />}
+      {provider && <ConnectedProviderDecision booking={booking} onUpdate={onUpdate} />}
+      <button className="btn-ghost sl-conversation-toggle" type="button" aria-expanded={conversationOpen}
+        aria-controls={conversationId} onClick={() => setConversationOpen(open => !open)}>
+        {conversationOpen ? 'Hide booking conversation' : 'Open booking conversation'}
+      </button>
+      <div id={conversationId} hidden={!conversationOpen}>{conversationOpen &&
+        <ConnectedBookingConversation booking={booking} onUpdate={onUpdate}
+          onPayments={!provider && journey?.agreed ? () => payments.current?.focus() : undefined} />}
+      </div>
+      {!provider && journey?.agreed && <div ref={payments} tabIndex={-1}>
+        <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} completionReportedAt={journey.reportedAt} />
+      </div>}
+      {!provider && journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
     </div>
   </dialog>;
 }
@@ -126,10 +159,12 @@ function CheckoutReturnSummary({ accountId, orderId, onView, onDismiss }: {
   </section>;
 }
 
-function BookingResults({ accountId, status, onBrowse, paymentReturnId, onDismissPaymentReturn }: {
-  accountId: string; status: BookingState | ''; onBrowse: () => void;
-  paymentReturnId: string | null; onDismissPaymentReturn: () => void;
-}) {
+type DeskProps = {
+  accountId: string; status: BookingState | ''; providerRole?: 'artist' | 'renter'; onBrowse?: () => void;
+  paymentReturnId?: string | null; onDismissPaymentReturn?: () => void;
+};
+
+function BookingResults({ accountId, status, providerRole, onBrowse, paymentReturnId, onDismissPaymentReturn }: DeskProps) {
   const [page, setPage] = useState<{ items: BookingSummary[]; nextCursor: string | null } | null>(null);
   const [selected, setSelected] = useState<BookingSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -144,7 +179,9 @@ function BookingResults({ accountId, status, onBrowse, paymentReturnId, onDismis
     try {
       const result = await connectedBookings.page(status, cursor, controller.signal);
       if (!controller.signal.aborted) setPage(previous => ({
-        items: [...(cursor ? previous?.items ?? [] : []), ...result.items.filter(item => item.customerId === accountId)],
+        items: [...(cursor ? previous?.items ?? [] : []), ...result.items.filter(item => providerRole
+          ? item.providerId === accountId && item.kind === (providerRole === 'artist' ? 'gig' : 'rental')
+          : item.customerId === accountId)],
         nextCursor: result.nextCursor,
       }));
     } catch (issue) {
@@ -156,15 +193,22 @@ function BookingResults({ accountId, status, onBrowse, paymentReturnId, onDismis
   useEffect(() => {
     void load();
     return () => { active.current?.abort(); active.current = null; };
-  }, [accountId, status]);
+  }, [accountId, status, providerRole]);
+  const updateBooking = useCallback((updated: BookingSummary) => {
+    setSelected(updated);
+    setPage(previous => previous && ({
+      ...previous,
+      items: previous.items.flatMap(item => item.id !== updated.id ? [item] : !status || status === updated.state ? [updated] : []),
+    }));
+  }, [status]);
   const items = [...(page?.items ?? [])].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   return <>
-    {paymentReturnId && <CheckoutReturnSummary key={paymentReturnId} accountId={accountId} orderId={paymentReturnId}
+    {paymentReturnId && onDismissPaymentReturn && <CheckoutReturnSummary key={paymentReturnId} accountId={accountId} orderId={paymentReturnId}
       onView={setSelected} onDismiss={onDismissPaymentReturn} />}
     {error && <p role="alert" className="pw-alert">{error} <button type="button" className="btn-ghost" onClick={() => void load(page?.nextCursor ?? undefined)}>Try again</button></p>}
     {loading && <p role="status" className="mg-muted">Loading bookings…</p>}
     {page && !page.nextCursor && !items.length && <Empty title={status ? 'No bookings match this status.' : 'You have no bookings yet.'}
-      action={!status && <button type="button" className="btn-primary" onClick={onBrowse}>Browse artists</button>} />}
+      action={!status && onBrowse && <button type="button" className="btn-primary" onClick={onBrowse}>Browse artists</button>} />}
     <div className="m4-saved-grid">{items.map(item => <article className="pw-panel pw-review m4-saved-card" key={item.id}>
       <Badge value={item.state}>{bookingStatus[item.state]}</Badge>
       <h2>{item.title}</h2>
@@ -173,23 +217,20 @@ function BookingResults({ accountId, status, onBrowse, paymentReturnId, onDismis
       <div className="pw-actions"><button type="button" className="btn-ghost" aria-label={'View booking · ' + item.title} onClick={() => setSelected(item)}>View booking</button></div>
     </article>)}</div>
     {!error && page?.nextCursor && <button type="button" className="btn-ghost" disabled={loading} onClick={() => void load(page.nextCursor ?? undefined)}>Load more bookings</button>}
-    {selected && <JourneyDrawer booking={selected} onClose={() => setSelected(null)} />}
+    {selected && <JourneyDrawer booking={selected} provider={Boolean(providerRole)} onUpdate={updateBooking} onClose={() => setSelected(null)} />}
   </>;
 }
 
-export default function ConnectedBookings({ accountId, onBrowse, paymentReturnId, onDismissPaymentReturn }: {
-  accountId: string; onBrowse: () => void; paymentReturnId: string | null; onDismissPaymentReturn: () => void;
-}) {
-  const [status, setStatus] = useState<BookingState | ''>('');
+export default function ConnectedBookings({ initialStatus = '', ...props }: Omit<DeskProps, 'status'> & { initialStatus?: BookingState | '' }) {
+  const [status, setStatus] = useState<BookingState | ''>(initialStatus);
   return <div className="mg-page">
-    <div className="sl-intro"><div><h1>My bookings</h1></div></div>
+    <div className="sl-intro"><div><h1>{props.providerRole ? initialStatus === 'held' ? 'Booking requests' : 'Booking desk' : 'My bookings'}</h1></div></div>
     <label className="mg-field">Booking status
       <select value={status} onChange={event => setStatus(event.target.value as BookingState | '')}>
         <option value="">All bookings</option>
         {Object.entries(bookingStatus).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
     </label>
-    <BookingResults key={accountId + ':' + status} accountId={accountId} status={status} onBrowse={onBrowse}
-      paymentReturnId={paymentReturnId} onDismissPaymentReturn={onDismissPaymentReturn} />
+    <BookingResults key={props.accountId + ':' + status} {...props} status={status} />
   </div>;
 }
