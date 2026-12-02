@@ -41,7 +41,7 @@ function page<T>(value: unknown, parse: (item: unknown) => T) {
 export function createMarketplaceApi(
   origin: string, authenticated: (path: string, options?: ApiRequest) => Promise<unknown>, send: typeof fetch = fetch,
 ) {
-  const catalog = createApiTransport(origin, send, 'omit');
+  const catalog = createApiTransport(origin, send, 'same-origin');
   return {
     async browse(kind: CatalogKind, q: string, cursor: string | undefined, signal: AbortSignal) {
       const value = await catalog.request(kind === 'gig' ? 'listings' : 'rentals', {

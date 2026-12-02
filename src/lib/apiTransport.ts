@@ -39,7 +39,7 @@ export function apiObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch, credentials: 'include' | 'omit' = 'include') {
+export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch, credentials: RequestCredentials = 'include') {
   const origin = parseApiOrigin(rawOrigin);
   if (!origin) throw new Error('Configure an HTTPS StageLink API origin, or a loopback development origin.');
   return {

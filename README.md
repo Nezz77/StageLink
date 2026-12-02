@@ -4,7 +4,7 @@ StageLink is a modern, high-performance marketplace platform connecting event or
 
 ## Connect the Vercel frontend to the StageLink API
 
-The frontend can run as a standalone demo. Connected mode uses the StageLink backend for authentication, member profiles, provider onboarding and review, payout destinations, customer catalog, and saved items.
+The frontend can run as a standalone demo. Connected mode uses the StageLink backend for authentication, member profiles, provider onboarding and review, payout destinations, customer catalog, saved items, and the customer's booking list and milestone drawer.
 
 1. Deploy the StageLink API and worker with the backing services from the [backend hosting guide](https://github.com/Nezz77/StageLink-backend/blob/main/docs/backend/HOSTING.md).
 2. In Vercel set `VITE_STAGELINK_API_ORIGIN=same-origin` and `STAGELINK_API_UPSTREAM` to the deployed API's HTTPS origin. Use only the scheme and hostname, without `/api/v1`. Configure these variables separately for the deployment environment.

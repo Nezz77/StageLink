@@ -16,6 +16,7 @@ import DashboardShell, { DashboardIntro, GlassSurface } from './DashboardShell';
 import BrowseArtistsPage from './BrowseArtistsPage';
 import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
 import ConnectedMarketplace from './ConnectedMarketplace';
+import ConnectedBookings from './ConnectedBookings';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 
 type CustomerTab = 'home' | 'saved' | 'booking' | 'profile' | 'browse' | 'equipment' | 'support';
@@ -72,7 +73,12 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
   });
   const trendingArtists = recommendedArtists;
   const openCollection = (listing: CollectionListing) => { setCollection(listing); setActiveTab(listing.type === 'artist' ? 'browse' : 'equipment'); };
-  const navigate = (tab: string) => requestDashboardNavigation(() => { if (tab === 'booking') onOpenBooking?.(); else if (tab === 'payments') onOpenPayments?.(); else if (tab === 'messages') onOpenChat?.(); else { setActiveTab(tab as CustomerTab); setCollection(null); } });
+  const navigate = (tab: string) => requestDashboardNavigation(() => {
+    if (tab === 'booking' && !backend.connected) onOpenBooking?.();
+    else if (tab === 'payments') onOpenPayments?.();
+    else if (tab === 'messages') onOpenChat?.();
+    else { setActiveTab(tab as CustomerTab); setCollection(null); }
+  });
   const toggleSaved = (id: string) => dispatch({ type: 'save_listing', id });
   const spotlightCard = (artist: SpotlightListing, index: number) => (
     <article className="card sl-talent-card" key={artist.id}>
@@ -89,10 +95,12 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
     </article>
   );
 
-  const connectedCatalog = backend.connected && marketplaceView !== null;
-  return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedCatalog}
+  const connectedBooking = backend.connected && activeTab === 'booking' && backend.account;
+  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking));
+  return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedContent}
     onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
-    {backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView} onBrowse={() => navigate('home')} />
+    {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')} />
+    : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView} onBrowse={() => navigate('home')} />
     : <div key={activeTab} className="animate-slide-up">
       {activeTab === 'home' && <>
         <DashboardIntro eyebrow="YOUR BACKSTAGE PASS" title="Good evening," emphasis={`${dashboard.profiles.customer.name.split(' ')[0]}.`} description="A little inspiration. A little planning. An unforgettable night." action={<button className="btn-ghost sl-action" onClick={onOpenBooking}><Icon.Calendar className="w-4 h-4" /> My bookings</button>} />
