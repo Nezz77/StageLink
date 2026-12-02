@@ -118,7 +118,7 @@ export default function ConnectedBookingConversation({ booking, onUpdate, onPaym
   const [editor, setEditor] = useState<{ initial?: Quote; revision: number } | null>(null);
   const [confirmation, setConfirmation] = useState<{ quote: Quote; decision: 'accepted' | 'declined'; revision: number } | null>(null);
   const operation = useRef<{ controller: AbortController; background: boolean } | null>(null);
-  const historyLoaded = useRef(false);
+  const olderPagesLoaded = useRef({ messages: false, quotes: false });
   const sendKey = useRef<{ body: string; key: string } | null>(null);
 
   const read = useCallback(async (background = false) => {
@@ -139,12 +139,8 @@ export default function ConnectedBookingConversation({ booking, onUpdate, onPaym
       setMessages(current => combine(current, chat.items));
       setQuotes(current => combine(current, offers.items));
       setRevision(detail.revision === offers.bookingRevision ? offers.bookingRevision : null);
-      if (!historyLoaded.current) {
-        setMessageCursor(chat.nextCursor);
-        setQuoteCursor(offers.nextVersion);
-        historyLoaded.current = true;
-      }
-      setError('');
+      if (!olderPagesLoaded.current.messages) setMessageCursor(chat.nextCursor);
+      if (!olderPagesLoaded.current.quotes) setQuoteCursor(offers.nextVersion);
       if (detail.revision !== booking.revision || detail.state !== booking.state || detail.holdExpiresAt !== booking.holdExpiresAt) onUpdate(detail);
     } catch (issue) {
       if (!controller.signal.aborted && !background) {
@@ -249,12 +245,14 @@ export default function ConnectedBookingConversation({ booking, onUpdate, onPaym
       if (messageCursor !== null) {
         const page = await api.messages(booking, messageCursor, signal);
         if (signal.aborted) return;
+        olderPagesLoaded.current.messages = true;
         setMessages(current => combine(current, page.items));
         setMessageCursor(page.nextCursor);
       }
       if (quoteCursor !== null) {
         const page = await api.quotes(booking, quoteCursor, signal);
         if (signal.aborted) return;
+        olderPagesLoaded.current.quotes = true;
         setQuotes(current => combine(current, page.items));
         setQuoteCursor(page.nextVersion);
       }
