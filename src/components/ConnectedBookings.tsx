@@ -3,6 +3,7 @@ import { CalendarDays, Check, X } from 'lucide-react';
 import { ApiError } from '../lib/apiTransport';
 import { bookingStatus, connectedBookings, type BookingState, type BookingSummary, type Journey } from '../lib/connectedBookings';
 import { Badge, Empty } from './DashboardUI';
+import ConnectedBookingPayments from './ConnectedBookingPayments';
 import '../journey.css';
 
 const date = new Intl.DateTimeFormat('en-LK', {
@@ -70,6 +71,7 @@ function JourneyDrawer({ booking, onClose }: { booking: BookingSummary; onClose:
       {booking.state === 'held' && !journey?.cancelledAt && <p className="pw-muted">Reservation held until {dateLabel(booking.holdExpiresAt)}.</p>}
       {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => setAttempt(value => value + 1)}>Try again</button></p>
         : journey ? <Milestones booking={booking} journey={journey} /> : <p role="status">Loading booking milestones…</p>}
+      {journey?.agreed && <ConnectedBookingPayments key={booking.id} bookingId={booking.id} />}
     </div>
   </dialog>;
 }
