@@ -1,11 +1,10 @@
-import { apiObject, configuredApiOrigin, createApiTransport } from './apiTransport.ts';
-export { ApiError as SmsApiError, parseApiOrigin } from './apiTransport.ts';
+import { apiObject, configuredApiOrigin, type ApiRequest } from './apiTransport.ts';
+import { configuredSessionApi } from './apiSession.ts';
 export const smsPreferencesPath = '/account/sms-preferences';
 export const configuredSmsApiOrigin = configuredApiOrigin;
 
 export type SmsTopic = 'booking' | 'marketing';
 export type SmsChannel = SmsTopic | 'all';
-export type SmsSession = { accessToken: string; csrfToken: string; email: string; emailVerified: boolean };
 type SmsChallenge = { id: string; last4: string; expiresAt: string; status: string };
 type SmsDelivery = { id: string; status: string };
 export type SmsHistory = {
@@ -90,65 +89,53 @@ function readContact(value: unknown): SmsContact {
   return { revision, enabled, verified, last4, bookingConsent, marketingConsent, pending: readChallenge(pending) };
 }
 
-export function createSmsPreferencesApi(rawOrigin: string, send = fetch) {
-  const api = createApiTransport(rawOrigin, send, 'omit');
+export function makeSmsPreferencesApi(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
   const contactPath = 'me/sms-contact';
 
   return {
-    async signIn(email: string, password: string): Promise<SmsSession> {
-      const { accessToken, csrfToken, user } = apiObject(await api.request('auth/login', { method: 'POST', body: { email, password } }));
-      const { email: signedInEmail, emailVerified } = apiObject(user);
-      if (typeof accessToken !== 'string' || accessToken.length > 2048 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(accessToken) ||
-        typeof csrfToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(csrfToken) ||
-        typeof signedInEmail !== 'string' || !signedInEmail || signedInEmail.length > 200 || typeof emailVerified !== 'boolean') {
-        throw new Error('Unexpected session response.');
-      }
-      return { accessToken, csrfToken, email: signedInEmail, emailVerified };
+    async contact(signal?: AbortSignal) {
+      return readContact(await request(contactPath, { signal }));
     },
-    async contact(session: SmsSession) {
-      return readContact(await api.request(contactPath, session));
-    },
-    async history(session: SmsSession) {
+    async history(signal?: AbortSignal) {
       const [verifications, reminders] = await Promise.all([
-        api.request('me/sms-verifications', session),
-        api.request('me/booking-sms-reminders', session),
+        request('me/sms-verifications', { signal }),
+        request('me/booking-sms-reminders', { signal }),
       ]);
       return readHistory(verifications, reminders);
     },
-    async requestCode(session: SmsSession, revision: number, number: string) {
-      return readContact(await api.request(contactPath + '/verification', { ...session, method: 'POST', body: { revision, number } }));
+    async requestCode(revision: number, number: string, signal?: AbortSignal) {
+      return readContact(await request(contactPath + '/verification', { signal, method: 'POST', body: { revision, number } }));
     },
-    async confirmCode(session: SmsSession, challengeId: string, code: string) {
-      return readContact(await api.request(contactPath + '/confirm', { ...session, method: 'POST', body: { challengeId, code } }));
+    async confirmCode(challengeId: string, code: string, signal?: AbortSignal) {
+      return readContact(await request(contactPath + '/confirm', { signal, method: 'POST', body: { challengeId, code } }));
     },
-    async enable(session: SmsSession, contact: SmsContact, topic: SmsTopic) {
+    async enable(contact: SmsContact, topic: SmsTopic, signal?: AbortSignal) {
       const body = {
         revision: contact.revision,
         bookingConsent: topic === 'booking' || contact.bookingConsent,
         marketingConsent: topic === 'marketing' || contact.marketingConsent,
       };
-      const updated = readContact(await api.request(contactPath + '/consent', { ...session, method: 'PUT', body }));
+      const updated = readContact(await request(contactPath + '/consent', { signal, method: 'PUT', body }));
       if (topic === 'booking' ? !updated.bookingConsent : !updated.marketingConsent) {
         throw new Error('The API did not confirm the requested opt-in.');
       }
       return updated;
     },
-    async stop(session: SmsSession, channel: SmsChannel) {
-      const updated = readContact(await api.request(contactPath + '/opt-out', { ...session, method: 'POST', body: { channel } }));
+    async stop(channel: SmsChannel, signal?: AbortSignal) {
+      const updated = readContact(await request(contactPath + '/opt-out', { signal, method: 'POST', body: { channel } }));
       if ((channel !== 'marketing' && updated.bookingConsent) || (channel !== 'booking' && updated.marketingConsent)) {
         throw new Error('The API did not confirm the requested opt-out.');
       }
       return updated;
     },
-    async remove(session: SmsSession, revision: number) {
-      const updated = readContact(await api.request(contactPath + '/revoke', { ...session, method: 'POST', body: { revision } }));
+    async remove(revision: number, signal?: AbortSignal) {
+      const updated = readContact(await request(contactPath + '/revoke', { signal, method: 'POST', body: { revision } }));
       if (updated.verified || updated.last4 || updated.pending || updated.bookingConsent || updated.marketingConsent) {
         throw new Error('The API did not confirm contact removal.');
       }
       return updated;
     },
-    async signOut(session: SmsSession) {
-      await api.request('auth/logout', { ...session, method: 'POST' });
-    },
   };
 }
+
+export const connectedSmsPreferences = configuredSessionApi ? makeSmsPreferencesApi(configuredSessionApi.request) : null;

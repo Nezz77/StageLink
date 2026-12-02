@@ -1,9 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSmsPreferencesApi, normalizeSmsNumber, parseApiOrigin, SmsApiError } from '../src/lib/smsPreferences.ts';
+import { makeSmsPreferencesApi, normalizeSmsNumber } from '../src/lib/smsPreferences.ts';
+import { ApiError, parseApiOrigin } from '../src/lib/apiTransport.ts';
+import { createApiSession } from '../src/lib/apiSession.ts';
 
 const origin = 'https://api.stagelink.example';
-const session = { email: 'member@stagelink.test', emailVerified: true, accessToken: 'test.account.signature', csrfToken: 'c'.repeat(43) };
+const session = { accessToken: 'test.account.signature', csrfToken: 'c'.repeat(43), user: {
+  id: '62832adf-1810-4f6d-9e99-9da580224944', email: 'member@stagelink.test', displayName: 'Fixture member',
+  emailVerified: true, roles: ['customer'], activeRole: 'customer', createdAt: '2026-11-01T12:00:00.000Z',
+} };
+
+async function smsWithRestoredAccount(send) {
+  const account = createApiSession(origin, async (url, init) => {
+    if (url.pathname === '/api/v1/auth/csrf') {
+      assert.equal(init.credentials, 'include');
+      return Response.json({ csrfToken: session.csrfToken });
+    }
+    if (url.pathname === '/api/v1/auth/refresh') {
+      assert.equal(init.credentials, 'include');
+      assert.equal(new Headers(init.headers).get('X-CSRF-Token'), session.csrfToken);
+      return Response.json(session);
+    }
+    return send(url, init);
+  });
+  assert.deepEqual(await account.refreshSession(), session);
+  return { account, api: makeSmsPreferencesApi(account.request) };
+}
 const contact = { revision: 7, enabled: true, verified: true, last4: '4567', bookingConsent: true, marketingConsent: true, pending: null };
 
 test('SMS preferences requires a canonical HTTPS staging origin or loopback HTTP', () => {
@@ -14,48 +36,47 @@ test('SMS preferences requires a canonical HTTPS staging origin or loopback HTTP
   }
 });
 
-test('SMS controls use a scoped bearer session and off-only endpoints', async () => {
+test('SMS controls use the restored StageLink account and off-only endpoints', async () => {
   const replies = [
-    ['auth/login', { email: session.email, password: 'fixture password' }, { accessToken: session.accessToken, csrfToken: session.csrfToken, user: { email: session.email, emailVerified: true } }],
     ['me/sms-contact', null, contact],
     ['me/sms-contact/opt-out', { channel: 'marketing' }, { ...contact, marketingConsent: false }],
     ['me/sms-contact/opt-out', { channel: 'booking' }, { ...contact, bookingConsent: false, marketingConsent: false }],
     ['me/sms-contact/opt-out', { channel: 'all' }, { ...contact, bookingConsent: false, marketingConsent: false }],
     ['auth/logout', {}, null],
   ];
-  const api = createSmsPreferencesApi(origin, async (url, init) => {
+  const { account, api } = await smsWithRestoredAccount(async (url, init) => {
     const [path, body, result] = replies.shift();
     assert.equal(url.origin, origin);
     assert.equal(url.pathname, '/api/v1/' + path);
-    assert.equal(init.credentials, 'omit');
+    assert.equal(init.credentials, 'include');
     assert.equal(init.redirect, 'error');
     assert.equal(init.cache, 'no-store');
     assert.equal(init.method, body ? 'POST' : 'GET');
     const headers = new Headers(init.headers);
-    assert.equal(headers.get('Authorization'), path === 'auth/login' ? null : 'Bearer ' + session.accessToken);
-    assert.equal(headers.get('X-CSRF-Token'), body && path !== 'auth/login' ? session.csrfToken : null);
+    assert.equal(headers.get('Authorization'), 'Bearer ' + session.accessToken);
+    assert.equal(headers.get('X-CSRF-Token'), body ? session.csrfToken : null);
     assert.deepEqual(init.body === undefined ? null : JSON.parse(init.body), body);
     return result === null ? new Response(null, { status: 204 }) : Response.json(result);
   });
 
-  const signedIn = await api.signIn(session.email, 'fixture password');
-  assert.deepEqual(signedIn, session);
-  assert.deepEqual(await api.contact(signedIn), contact);
-  assert.deepEqual(await api.stop(signedIn, 'marketing'), { ...contact, marketingConsent: false });
-  assert.deepEqual(await api.stop(signedIn, 'booking'), { ...contact, bookingConsent: false, marketingConsent: false });
-  assert.deepEqual(await api.stop(signedIn, 'all'), { ...contact, bookingConsent: false, marketingConsent: false });
-  await api.signOut(signedIn);
+  assert.deepEqual(await api.contact(), contact);
+  assert.deepEqual(await api.stop('marketing'), { ...contact, marketingConsent: false });
+  assert.deepEqual(await api.stop('booking'), { ...contact, bookingConsent: false, marketingConsent: false });
+  assert.deepEqual(await api.stop('all'), { ...contact, bookingConsent: false, marketingConsent: false });
+  await account.signOut();
+  await assert.rejects(api.contact(), { status: 401 });
   assert.equal(replies.length, 0);
 });
 
 test('SMS preferences rejects expired sessions and an unconfirmed opt-out', async () => {
-  const expired = createSmsPreferencesApi(origin, async () => new Response(null, { status: 401 }));
-  await assert.rejects(expired.contact(session), error => error instanceof SmsApiError && error.status === 401);
+  const { account, api: expired } = await smsWithRestoredAccount(async () => new Response(null, { status: 401 }));
+  await assert.rejects(expired.contact(), error => error instanceof ApiError && error.status === 401);
+  assert.equal(account.snapshot(), null);
 
-  const unchanged = createSmsPreferencesApi(origin, async () => Response.json(contact));
-  await assert.rejects(unchanged.stop(session, 'marketing'), /did not confirm/);
-  const unmasked = createSmsPreferencesApi(origin, async () => Response.json({ ...contact, last4: '+94771234567' }));
-  await assert.rejects(unmasked.contact(session), /Unexpected SMS contact/);
+  const { api: unchanged } = await smsWithRestoredAccount(async () => Response.json(contact));
+  await assert.rejects(unchanged.stop('marketing'), /did not confirm/);
+  const { api: unmasked } = await smsWithRestoredAccount(async () => Response.json({ ...contact, last4: '+94771234567' }));
+  await assert.rejects(unmasked.contact(), /Unexpected SMS contact/);
 });
 
 test('SMS enrollment uses revisioned mutations and preserves the other text preference', async () => {
@@ -76,21 +97,21 @@ test('SMS enrollment uses revisioned mutations and preserves the other text pref
     ['consent', 'PUT', { revision: 10, bookingConsent: true, marketingConsent: true }, { code: 'SMS_REVISION_CONFLICT' }, 409],
     ['revoke', 'POST', { revision: 10 }, removed],
   ];
-  const api = createSmsPreferencesApi(origin, async (url, init) => {
+  const { api } = await smsWithRestoredAccount(async (url, init) => {
     const [action, method, body, result, status] = replies.shift();
     assert.equal(url.pathname, '/api/v1/me/sms-contact/' + action);
     assert.equal(init.method, method);
-    assert.equal(init.credentials, 'omit');
+    assert.equal(init.credentials, 'include');
     assert.equal(new Headers(init.headers).get('X-CSRF-Token'), session.csrfToken);
     assert.deepEqual(JSON.parse(init.body), body);
     return Response.json(result, { status });
   });
 
-  assert.deepEqual(await api.requestCode(session, contact.revision, '+94771238901'), requested);
-  assert.deepEqual(await api.confirmCode(session, pending.id, '012345'), confirmed);
-  assert.deepEqual(await api.enable(session, confirmed, 'marketing'), enabled);
-  await assert.rejects(api.enable(session, enabled, 'booking'), { status: 409, code: 'SMS_REVISION_CONFLICT' });
-  assert.deepEqual(await api.remove(session, enabled.revision), removed);
+  assert.deepEqual(await api.requestCode(contact.revision, '+94771238901'), requested);
+  assert.deepEqual(await api.confirmCode(pending.id, '012345'), confirmed);
+  assert.deepEqual(await api.enable(confirmed, 'marketing'), enabled);
+  await assert.rejects(api.enable(enabled, 'booking'), { status: 409, code: 'SMS_REVISION_CONFLICT' });
+  assert.deepEqual(await api.remove(enabled.revision), removed);
   assert.equal(replies.length, 0);
 });
 
@@ -103,10 +124,10 @@ test('SMS history reads masked verification and reminder records for the signed-
     ['/api/v1/me/sms-verifications', { items: [{ ...verification, lastCode: 'INTERNAL_PROVIDER_STATE', number: '+94771234567' }] }],
     ['/api/v1/me/booking-sms-reminders', { items: [{ ...reminder, bookingId: id, checkedAt: null }] }],
   ]);
-  const api = createSmsPreferencesApi(origin, async (url, init) => {
+  const { api } = await smsWithRestoredAccount(async (url, init) => {
     const headers = new Headers(init.headers);
     assert.equal(init.method, 'GET');
-    assert.equal(init.credentials, 'omit');
+    assert.equal(init.credentials, 'include');
     assert.equal(headers.get('Authorization'), 'Bearer ' + session.accessToken);
     assert.equal(headers.get('X-CSRF-Token'), null);
     assert.equal(init.body, undefined);
@@ -114,10 +135,10 @@ test('SMS history reads masked verification and reminder records for the signed-
     return Response.json(responses.get(url.pathname));
   });
 
-  assert.deepEqual(await api.history(session), { verifications: [verification], reminders: [reminder] });
+  assert.deepEqual(await api.history(), { verifications: [verification], reminders: [reminder] });
   responses.set('/api/v1/me/sms-verifications', { items: [{ ...verification, last4: '+94771234567' }] });
-  await assert.rejects(api.history(session), /Unexpected SMS verification history/);
+  await assert.rejects(api.history(), /Unexpected SMS verification history/);
   responses.set('/api/v1/me/sms-verifications', { items: [] });
   responses.set('/api/v1/me/booking-sms-reminders', { items: [] });
-  assert.deepEqual(await api.history(session), { verifications: [], reminders: [] });
+  assert.deepEqual(await api.history(), { verifications: [], reminders: [] });
 });

@@ -11,7 +11,8 @@ function upstreamOrigin(value: string | undefined) {
 }
 
 export const config = {
-  rewrites: proxyEnabled
-    ? [{ source: '/api/v1/:path*', destination: upstreamOrigin(upstream) + '/api/v1/:path*' }]
-    : [],
+  rewrites: [
+    ...(proxyEnabled ? [{ source: '/api/v1/:path*', destination: upstreamOrigin(upstream) + '/api/v1/:path*' }] : []),
+    { source: '/account/sms-preferences', destination: '/index.html' },
+  ],
 };
