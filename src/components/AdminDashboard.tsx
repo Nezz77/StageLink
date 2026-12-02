@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { BarChart3, CreditCard, Cpu, BrainCircuit, MessageCircle, ShieldCheck, TriangleAlert, UsersRound } from 'lucide-react';
+import { BarChart3, ClipboardCheck, CreditCard, Cpu, BrainCircuit, MessageCircle, ShieldCheck, TriangleAlert, UsersRound } from 'lucide-react';
 import DashboardShell from './DashboardShell';
 import AdminPayments from './AdminPayments';
 import AdminAIEngine from './AdminAIEngine';
 import AdminAnalytics from './AdminAnalytics';
+import ConnectedCompletionReviews from './ConnectedCompletionReviews';
 import AdminReviewDesk from './AdminReviewDesk';
 import ProviderProfileReview from './ProviderProfileReview';
 import SystemControls from './SystemControls';
@@ -25,6 +26,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     { id: 'payments', icon: CreditCard, label: 'Payments' }, { id: 'analytics', icon: BarChart3, label: 'Analytics' },
     { id: 'verification', icon: ShieldCheck, label: 'Verification', count: pending('verification') },
     ...(account?.activeRole === 'admin' ? [
+      { id: 'completion-review', icon: ClipboardCheck, label: 'Completion review' },
       { id: 'provider-reviews', icon: UsersRound, label: 'Provider profiles' },
       { id: 'payout-destinations', icon: CreditCard, label: 'Payout destinations' },
     ] : []),
@@ -37,6 +39,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     {(activeTab === 'verification' || activeTab === 'disputes' || activeTab === 'support') && <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />}
     {activeTab === 'ai-engine' && <AdminAIEngine />}
     {activeTab === 'system' && <SystemControls />}
+    {activeTab === 'completion-review' && account?.activeRole === 'admin' && <ConnectedCompletionReviews key={account.id} />}
     {activeTab === 'provider-reviews' && account?.activeRole === 'admin' && <ProviderProfileReview account={account} />}
     {activeTab === 'payout-destinations' && account?.activeRole === 'admin' && <ProviderProfileReview account={account} payout />}
   </DashboardShell>;
