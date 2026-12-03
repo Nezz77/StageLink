@@ -52,6 +52,7 @@ function payment(value: unknown, bookingId: string): Omit<BookingPayment, 'optio
     row.amountMinor > 2_147_483_647) throw invalid();
   return { id: row.id, purpose: row.purpose, status: row.status, amountMinor: row.amountMinor };
 }
+export { payment as parseBookingPayment };
 
 function checkout(value: unknown): CheckoutOptions {
   const row = apiObject(value);

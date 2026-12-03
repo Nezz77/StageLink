@@ -17,10 +17,11 @@ import BrowseArtistsPage from './BrowseArtistsPage';
 import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
 import ConnectedMarketplace from './ConnectedMarketplace';
 import ConnectedBookings from './ConnectedBookings';
+import ConnectedCustomerPaymentHistory from './ConnectedCustomerPaymentHistory';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 import { checkoutReturnOrder } from '../lib/connectedBookingPayments';
 
-type CustomerTab = 'home' | 'saved' | 'booking' | 'profile' | 'browse' | 'equipment' | 'support';
+type CustomerTab = 'home' | 'saved' | 'booking' | 'payments' | 'profile' | 'browse' | 'equipment' | 'support';
 type SpotlightListing = {
   id: string;
   name: string;
@@ -84,7 +85,7 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
   const openCollection = (listing: CollectionListing) => { setCollection(listing); setActiveTab(listing.type === 'artist' ? 'browse' : 'equipment'); };
   const navigate = (tab: string) => requestDashboardNavigation(() => {
     if (tab === 'booking' && !backend.connected) onOpenBooking?.();
-    else if (tab === 'payments') onOpenPayments?.();
+    else if (tab === 'payments' && !backend.connected) onOpenPayments?.();
     else if (tab === 'messages') onOpenChat?.();
     else { setActiveTab(tab as CustomerTab); setCollection(null); }
   });
@@ -105,11 +106,13 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
   );
 
   const connectedBooking = backend.connected && activeTab === 'booking' && backend.account;
-  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking));
+  const connectedPaymentHistory = backend.connected && activeTab === 'payments' && backend.account;
+  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking || connectedPaymentHistory));
   return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedContent}
     onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
     {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')}
       paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
+    : connectedPaymentHistory ? <ConnectedCustomerPaymentHistory key={connectedPaymentHistory.id} onBookings={() => navigate('booking')} />
     : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView}
       onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} />
     : <div key={activeTab} className="animate-slide-up">
