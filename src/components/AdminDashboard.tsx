@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { BarChart3, ClipboardCheck, CreditCard, Cpu, BrainCircuit, MessageCircle, ShieldCheck, TriangleAlert, UsersRound } from 'lucide-react';
 import DashboardShell from './DashboardShell';
 import AdminPayments from './AdminPayments';
+import ConnectedAdminPayments from './ConnectedAdminPayments';
 import AdminAIEngine from './AdminAIEngine';
 import AdminAnalytics from './AdminAnalytics';
 import ConnectedCompletionReviews from './ConnectedCompletionReviews';
@@ -36,7 +37,9 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     { id: 'ai-engine', icon: BrainCircuit, label: 'AI Engine' }, { id: 'system', icon: Cpu, label: 'System' }, { id: 'support', icon: MessageCircle, label: 'Support', count: pending('support') },
   ];
   return <DashboardShell controls={roleControl} role="admin" navItems={nav} activeTab={activeTab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())}>
-    {activeTab === 'payments' && <AdminPayments key={`${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />}
+    {activeTab === 'payments' && (account?.activeRole === 'admin'
+      ? <ConnectedAdminPayments key={`${account.id}:${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />
+      : <AdminPayments key={`${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />)}
     {activeTab === 'analytics' && <AdminAnalytics onNavigate={navigate} onPayment={openPayment} />}
     {(activeTab === 'verification' || activeTab === 'disputes' || activeTab === 'support') && <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />}
     {activeTab === 'ai-engine' && <AdminAIEngine />}
