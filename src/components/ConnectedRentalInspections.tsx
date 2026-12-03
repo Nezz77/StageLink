@@ -9,6 +9,7 @@ import {
 import ConfirmDialog from './ConfirmDialog';
 import { InspectionPhotoPreview } from './ConnectedInspectionPhotos';
 import ConnectedRentalInspectionForm from './ConnectedRentalInspectionForm';
+import ConnectedDepositClaim from './ConnectedDepositClaim';
 import { Badge, Notice } from './DashboardUI';
 
 const showDate = (value: string) => new Intl.DateTimeFormat('en-LK', {
@@ -206,6 +207,9 @@ export default function ConnectedRentalInspections({ booking, journey, provider,
         {inspection.stage === 'cleared' && <p>The inspection is complete and the allocated equipment is available again.</p>}
         {awaiting && provider && <p>The customer can acknowledge the report or request a correction.</p>}
         <Reports key={'reports:' + inspection.revision} inspection={inspection} />
+        {['quarantined', 'clearance_draft', 'cleared'].includes(inspection.stage) &&
+          <ConnectedDepositClaim inspection={inspection} provider={provider} verified={Boolean(account?.emailVerified)}
+            cancelled={Boolean(journey.cancelledAt)} />}
         {!canWrite && !journey.cancelledAt && !account?.emailVerified && <p>Verify your email to submit or acknowledge an inspection.</p>}
         {!provider && awaiting && canWrite && <CustomerDecision key={'decision:' + inspection.revision} busy={busy} phase={awaiting}
           onChange={action => change(action, action.type === 'acknowledge' ? 'Report acknowledged.' : 'Correction requested.')} />}
