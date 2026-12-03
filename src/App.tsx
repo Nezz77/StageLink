@@ -1,5 +1,6 @@
 import AccountEmailSettings from './components/AccountEmailSettings';
 import { useBackendAccount } from './lib/BackendAccountContext';
+import ConnectedSystemNotices from './components/ConnectedSystemNotices';
 import type { AccountRole } from './lib/apiSession';
 import type { PackageChoice } from './lib/gigPackages';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -199,6 +200,7 @@ export default function App() {
 
         {isLoaded && (
           <div className={`theme-root min-h-screen transition-colors duration-500 ease-in-out ${view === 'booking' ? 'sl-chat-open' : ''}`} style={{ background: 'var(--color-bg)' }}>
+            {backend.connected && <ConnectedSystemNotices />}
             {/* Booking Chat accessible to customer/artist */}
             {view === 'workspace' && ['customer', 'artist', 'renter'].includes(role) ? (
               <BookingWorkspace roleControl={control(true)} key={workspace.key} initialSection={workspace.section} initialBookingId={workspace.id} initialServiceId={workspace.serviceId} initialPackageChoice={workspace.packageChoice} initialInquiryId={workspace.inquiryId} onBack={() => setView('main')} onGoToLanding={() => setView('landing')} />
