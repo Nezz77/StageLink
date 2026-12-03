@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { inspectionPhotos, type InspectionPhoto } from '../lib/connectedInspectionPhotos';
+import { evidencePhotos, inspectionPhotos, type InspectionPhoto } from '../lib/connectedInspectionPhotos';
 import { Notice } from './DashboardUI';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'StageLink could not load the photo.';
@@ -33,8 +33,8 @@ export function InspectionPhotoPreview({ id, label }: { id: string; label: strin
   </div>;
 }
 
-export default function ConnectedInspectionPhotos({ selected, disabled, onChange, onUploading }: {
-  selected: string[]; disabled: boolean; onChange: (value: string[]) => void; onUploading: (value: boolean) => void;
+export default function ConnectedInspectionPhotos({ selected, disabled, onChange, onUploading, disputeEvidence = false }: {
+  selected: string[]; disabled: boolean; onChange: (value: string[]) => void; onUploading: (value: boolean) => void; disputeEvidence?: boolean;
 }) {
   const [rows, setRows] = useState<InspectionPhoto[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -45,20 +45,21 @@ export default function ConnectedInspectionPhotos({ selected, disabled, onChange
   const [choice, setChoice] = useState('');
   const [sending, setSending] = useState(false);
   const upload = useRef<AbortController | null>(null);
+  const photos = disputeEvidence ? evidencePhotos : inspectionPhotos;
   useEffect(() => () => upload.current?.abort(), []);
   useEffect(() => {
-    if (!inspectionPhotos) return;
+    if (!photos) return;
     const controller = new AbortController();
-    inspectionPhotos.list(controller.signal).then(value => {
+    photos.list(controller.signal).then(value => {
       if (!controller.signal.aborted) { setRows(value); setLoadError(''); }
     }).catch(issue => {
       if (!controller.signal.aborted) setLoadError(message(issue));
     }).finally(() => { if (!controller.signal.aborted) setLoaded(true); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, photos]);
 
   const send = async (file: File) => {
-    if (!inspectionPhotos || upload.current || disabled) return;
+    if (!photos || upload.current || disabled) return;
     const controller = new AbortController();
     upload.current = controller;
     setSending(true);
@@ -66,7 +67,7 @@ export default function ConnectedInspectionPhotos({ selected, disabled, onChange
     setNotice('');
     setUploadError('');
     try {
-      await inspectionPhotos.upload(file, controller.signal);
+      await photos.upload(file, controller.signal);
       if (!controller.signal.aborted) setNotice('Photo uploaded. Refresh photos after validation to attach it.');
     } catch (issue) {
       if (!controller.signal.aborted) setUploadError(message(issue));
@@ -83,22 +84,23 @@ export default function ConnectedInspectionPhotos({ selected, disabled, onChange
   const options = rows.filter(item => item.ready && !selected.includes(item.id));
   const pending = rows.filter(item => ['uploaded', 'processing'].includes(item.status)).length;
   const latest = rows[0];
+  const limit = disputeEvidence ? 5 : 4;
   return <fieldset className="sl-conversation-form" disabled={disabled || sending}>
-    <legend>Condition and damage photos</legend>
-    <p>Attach one to four validated JPG, PNG, or WebP photos. Each file can be up to 8 MB.</p>
-    <label className="mg-field">Upload condition photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
+    <legend>{disputeEvidence ? 'Private photo evidence' : 'Condition and damage photos'}</legend>
+    <p>{disputeEvidence ? 'Optional. Attach up to five validated JPG, PNG, or WebP photos.' : 'Attach one to four validated JPG, PNG, or WebP photos.'} Each file can be up to 8 MB.</p>
+    <label className="mg-field">{disputeEvidence ? 'Upload evidence photo' : 'Upload condition photo'}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
       const file = event.target.files?.[0];
       event.target.value = '';
       if (file) void send(file);
     }} /></label>
     <Notice error>{uploadError}</Notice><Notice error>{loadError}</Notice><Notice>{notice}</Notice>
-    {sending && <p role="status">Uploading condition photo…</p>}
+    {sending && <p role="status">Uploading photo…</p>}
     {pending > 0 && <p>{pending} {pending === 1 ? 'photo awaiting' : 'photos awaiting'} validation.</p>}
     {latest?.status === 'rejected' && <Notice error>{latest.filename} was rejected. {latest.reason}</Notice>}
     <button type="button" className="btn-ghost justify-self-start" onClick={() => setAttempt(value => value + 1)}>Refresh photos</button>
-    {!loaded && <p role="status">Loading your inspection photos…</p>}
-    {loaded && !loadError && !options.length && !selected.length && <p>No validated inspection photos are available.</p>}
-    {options.length > 0 && selected.length < 4 && <div className="mg-actions">
+    {!loaded && <p role="status">Loading your photos…</p>}
+    {loaded && !loadError && !options.length && !selected.length && <p>No validated photos are available.</p>}
+    {options.length > 0 && selected.length < limit && <div className="mg-actions">
       <label className="mg-field">Validated photo<select value={choice} onChange={event => setChoice(event.target.value)}>
         <option value="">Choose photo</option>{options.map(item => <option value={item.id} key={item.id}>{item.filename}</option>)}
       </select></label>
