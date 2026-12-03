@@ -8,6 +8,7 @@ import AdminAIEngine from './AdminAIEngine';
 import ConnectedAdminAI from './ConnectedAdminAI';
 import ConnectedAdminDisputes from './ConnectedAdminDisputes';
 import AdminAnalytics from './AdminAnalytics';
+import ConnectedAdminAnalytics from './ConnectedAdminAnalytics';
 import ConnectedCompletionReviews from './ConnectedCompletionReviews';
 import ConnectedDepositClaimReview from './ConnectedDepositClaimReview';
 import AdminReviewDesk from './AdminReviewDesk';
@@ -45,7 +46,9 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     {activeTab === 'payments' && (account?.activeRole === 'admin'
       ? <ConnectedAdminPayments key={`${account.id}:${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />
       : <AdminPayments key={`${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />)}
-    {activeTab === 'analytics' && <AdminAnalytics onNavigate={navigate} onPayment={openPayment} />}
+    {activeTab === 'analytics' && (account?.activeRole === 'admin'
+      ? <ConnectedAdminAnalytics key={account.id} onNavigate={navigate} />
+      : <AdminAnalytics onNavigate={navigate} onPayment={openPayment} />)}
     {(activeTab === 'verification' || activeTab === 'support') && <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />}
     {activeTab === 'disputes' && (account?.activeRole === 'admin'
       ? <ConnectedAdminDisputes key={account.id} onPayment={openPayment} />

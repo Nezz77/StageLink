@@ -39,7 +39,11 @@ export function Modal({ title, children, onClose }: { title: string; children: R
 }
 export function BackButton({ onClick, children = 'Back' }: { onClick: () => void; children?: ReactNode }) { return <button className="mg-back" onClick={onClick}><ArrowLeft size={15} />{children}</button>; }
 export function downloadCSV(name: string, rows: (string | number)[][]) {
-  const csv = rows.map(row => row.map(value => `"${String(value).replace(/^[=+@\-]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const csv = rows.map(row => row.map(value => {
+    const text = String(value);
+    const safe = /^-\d+(?:\.\d+)?$/.test(text) ? text : text.replace(/^[=+@\-]/, "'$&");
+    return '"' + safe.replace(/"/g, '""') + '"';
+  }).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
