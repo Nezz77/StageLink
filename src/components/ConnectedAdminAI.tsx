@@ -41,6 +41,8 @@ function ModelMetrics() {
   }, [attempt, period]);
 
   const amount = (count: number | null) => count === null ? 'Unavailable' : count.toLocaleString();
+  const lookups = status?.redisLookups;
+  const totalLookups = lookups ? lookups.hits + lookups.misses : 0;
   return <Panel title="Service status and model usage">
     <div className="mg-actions">
       <label className="mg-field">Usage period<select value={period} onChange={event => setPeriod(event.target.value as MetricsPeriod)}>
@@ -55,6 +57,13 @@ function ModelMetrics() {
       </Badge></div>
       {status.version && <p>Service version {status.version}</p>}
       {status.capabilities.length > 0 && <p>{status.capabilities.join(' · ')}</p>}
+      <dl className="ai-route-list">
+        <div><dt>FastAPI readiness latency</dt><dd>{status.readinessLatencyMs === null ? 'Unavailable' : status.readinessLatencyMs + ' ms'}</dd></div>
+        <div><dt>Redis keyspace hit ratio</dt><dd>{lookups
+          ? totalLookups ? (lookups.hits / totalLookups).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 1 }) : 'No lookups recorded'
+          : 'Unavailable'}</dd></div>
+      </dl>
+      {lookups && <p className="mg-muted">Across this Redis server. {amount(lookups.hits)} hits and {amount(lookups.misses)} misses since its last statistics reset.</p>}
     </div>}
     <Notice error>{metricsError}</Notice>
     {!report && !metricsError && <p role="status">Loading model usage…</p>}
