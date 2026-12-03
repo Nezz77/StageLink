@@ -9,6 +9,7 @@ import ConnectedBookingDocuments from './ConnectedBookingDocuments';
 import ConnectedProviderDecision from './ConnectedProviderDecision';
 import ConnectedBookingConversation from './ConnectedBookingConversation';
 import ConnectedBookingLifecycle from './ConnectedBookingLifecycle';
+import ConnectedRentalInspections from './ConnectedRentalInspections';
 import '../journey.css';
 
 const date = new Intl.DateTimeFormat('en-LK', {
@@ -95,6 +96,8 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
       {error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={refreshJourney}>Try again</button></p>
         : journey ? <Milestones booking={booking} journey={journey} /> : <p role="status">Loading booking milestones…</p>}
       {!error && journey && <ConnectedBookingLifecycle booking={booking} journey={journey} onRefresh={refreshJourney} />}
+      {journey?.agreed && booking.kind === 'rental' && booking.includesEquipment !== false &&
+        <ConnectedRentalInspections booking={booking} journey={journey} provider={provider} onRefresh={refreshJourney} />}
       {provider && <ConnectedProviderDecision booking={booking} onUpdate={onUpdate} />}
       <button className="btn-ghost sl-conversation-toggle" type="button" aria-expanded={conversationOpen}
         aria-controls={conversationId} onClick={() => setConversationOpen(open => !open)}>
@@ -212,7 +215,7 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
     <div className="m4-saved-grid">{items.map(item => <article className="pw-panel pw-review m4-saved-card" key={item.id}>
       <Badge value={item.state}>{bookingStatus[item.state]}</Badge>
       <h2>{item.title}</h2>
-      <p>{item.kind === 'gig' ? 'Artist booking' : 'Equipment rental'}</p>
+      <p>{item.kind === 'gig' ? 'Artist booking' : item.includesEquipment === false ? 'Venue rental' : 'Equipment rental'}</p>
       <time dateTime={item.startsAt}>{dateLabel(item.startsAt)} (Sri Lanka time)</time>
       <div className="pw-actions"><button type="button" className="btn-ghost" aria-label={'View booking · ' + item.title} onClick={() => setSelected(item)}>View booking</button></div>
     </article>)}</div>
@@ -221,10 +224,12 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
   </>;
 }
 
-export default function ConnectedBookings({ initialStatus = '', ...props }: Omit<DeskProps, 'status'> & { initialStatus?: BookingState | '' }) {
+export default function ConnectedBookings({ initialStatus = '', heading, ...props }: Omit<DeskProps, 'status'> & {
+  initialStatus?: BookingState | ''; heading?: string;
+}) {
   const [status, setStatus] = useState<BookingState | ''>(initialStatus);
   return <div className="mg-page">
-    <div className="sl-intro"><div><h1>{props.providerRole ? initialStatus === 'held' ? 'Booking requests' : 'Booking desk' : 'My bookings'}</h1></div></div>
+    <div className="sl-intro"><div><h1>{heading ?? (props.providerRole ? initialStatus === 'held' ? 'Booking requests' : 'Booking desk' : 'My bookings')}</h1></div></div>
     <label className="mg-field">Booking status
       <select value={status} onChange={event => setStatus(event.target.value as BookingState | '')}>
         <option value="">All bookings</option>

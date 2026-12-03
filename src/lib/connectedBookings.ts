@@ -17,6 +17,7 @@ export type BookingSummary = {
   providerId: string;
   revision: number;
   kind: 'gig' | 'rental';
+  includesEquipment?: boolean;
   title: string;
   state: BookingState;
   startsAt: string;
@@ -73,6 +74,8 @@ function booking(value: unknown): BookingSummary {
       typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 1) throw invalid();
   return { id: row.id, customerId: row.customerId, providerId: row.providerId, revision: row.revision,
     kind: row.targetKind, title: snapshot.title,
+    ...(row.targetKind === 'rental' && typeof snapshot.guestCount !== 'undefined'
+      ? { includesEquipment: snapshot.guestCount === null } : {}),
     state: row.state as BookingState, startsAt: row.startsAt, endsAt: row.endsAt,
     holdExpiresAt: row.holdExpiresAt, subtotalMinor: amount, quantity, depositPolicy: quoteDepositPolicy(snapshot.depositPolicy) };
 }

@@ -47,11 +47,11 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
     else { setTab(next); setNewListing(false); }
   });
   const rentals = bookings.filter(record => ['accepted', 'active', 'completed'].includes(record.status) && (rentalFilter === 'all' || (rentalFilter === 'active' ? record.status !== 'completed' : record.status === 'completed')) && `${record.event} ${record.id}`.toLowerCase().includes(search.toLowerCase()));
-  const showConnectedDesk = connected && account?.activeRole === role && (tab === 'bookingdesk' || tab === 'requests');
+  const showConnectedDesk = connected && account?.activeRole === role && (tab === 'bookingdesk' || tab === 'requests' || (role === 'renter' && tab === 'rentals'));
   const showConnectedInventory = connected && account?.activeRole === 'renter' && role === 'renter' && tab === 'inventory';
   return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory}>
     {showConnectedDesk ? <ConnectedBookings key={account.id + ':' + tab} accountId={account.id} providerRole={role}
-      initialStatus={tab === 'requests' ? 'held' : ''} /> : showConnectedInventory
+      heading={tab === 'rentals' ? 'Active rentals' : undefined} initialStatus={tab === 'requests' ? 'held' : tab === 'rentals' ? 'agreed' : ''} /> : showConnectedInventory
       ? <ConnectedRentalListings key={account.id} initiallyNew={newListing} /> : <div className="mg-page">
       <p className="mg-session-note">Demo workspace · Changes and saved drafts stay in this tab until refresh.</p>
       {tab === 'overview' && <><DashboardIntro eyebrow={artist ? 'YOUR ARTIST STUDIO' : 'RENTAL OPERATIONS'} title={artist ? 'The stage is' : 'Behind the'} emphasis={artist ? `yours, ${profile.name.split(' ')[0]}.` : 'great nights.'} description={artist ? 'Your next set, your next booking, and the work behind the music.' : 'Your equipment and events, ready for the next production.'} action={<button className="btn-primary" onClick={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }}><Plus size={16} />{artist ? 'Create a gig' : 'Add equipment'}</button>} />

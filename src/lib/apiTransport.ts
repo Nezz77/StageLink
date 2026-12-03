@@ -28,6 +28,7 @@ export class ApiError extends Error {
 export type ApiRequest = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  binary?: ArrayBuffer;
   query?: Record<string, string | number | boolean | undefined>;
   accessToken?: string;
   csrfToken?: string;
@@ -80,19 +81,23 @@ export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch
       const method = options.method ?? 'GET';
       const writes = method !== 'GET';
       if (!writes && options.body !== undefined) throw new Error('GET requests cannot have a body.');
+      if (options.binary && (method !== 'PUT' || options.body !== undefined || !/^assets\/[a-f0-9-]{36}\/content$/i.test(path))) {
+        throw new Error('Binary writes require a StageLink upload endpoint.');
+      }
       if (writes && options.accept === 'pdf') throw new Error('PDF downloads must use GET.');
       const headers = new Headers({ Accept: options.accept === 'pdf' ? 'application/pdf, application/json' : 'application/json' });
       if (options.accessToken) headers.set('Authorization', 'Bearer ' + options.accessToken);
       if (writes) {
-        headers.set('Content-Type', 'application/json');
+        headers.set('Content-Type', options.binary ? 'application/octet-stream' : 'application/json');
         if (options.csrfToken) headers.set('X-CSRF-Token', options.csrfToken);
       }
       let response: Response;
       try {
+        const timeout = AbortSignal.timeout(options.binary ? 35_000 : 15_000);
         response = await send(url, {
           method, headers, credentials, redirect: 'error', cache: 'no-store',
-          signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
-          ...(writes ? { body: JSON.stringify(options.body ?? {}) } : {}),
+          signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+          ...(writes ? { body: options.binary ?? JSON.stringify(options.body ?? {}) } : {}),
         });
       } catch {
         throw new ApiError(0, options.signal?.aborted ? 'REQUEST_ABORTED' : 'API_UNAVAILABLE', options.signal?.aborted ? 'The request was cancelled.' : 'StageLink could not be reached. Try again.');
