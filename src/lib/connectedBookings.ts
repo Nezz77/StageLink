@@ -93,6 +93,16 @@ export function makeConnectedBookings(request: (path: string, options?: ApiReque
       if (!Array.isArray(row.items) || (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();
       return { items: row.items.map(booking), nextCursor: row.nextCursor };
     },
+    async calendarPage(providerId: string, from: string, to: string, cursor: string | undefined, signal: AbortSignal) {
+      const row = apiObject(await request('me/calendar', { query: { from, to, cursor }, signal }));
+      if (!Array.isArray(row.items) || row.items.length > 30 ||
+          (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();
+      const items = row.items.map(booking);
+      if (items.some(item => item.providerId !== providerId || (item.state !== 'agreed' && item.state !== 'accepted') ||
+          Date.parse(item.startsAt) >= Date.parse(to) || Date.parse(item.endsAt) <= Date.parse(from)) ||
+          new Set(items.map(item => item.id)).size !== items.length) throw invalid();
+      return { items, nextCursor: row.nextCursor };
+    },
     async decide(item: BookingSummary, providerId: string, decision: ProviderDecision, note: string, signal: AbortSignal) {
       const reason = note.trim();
       if (!isId(item.id) || !isId(providerId) || item.providerId !== providerId || item.state !== 'held' ||
