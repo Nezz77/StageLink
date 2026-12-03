@@ -9,7 +9,9 @@ export const adminPrompts = {
 } as const;
 export type AdminPromptKey = keyof typeof adminPrompts;
 export type MetricsPeriod = '24h' | '7d';
-export type AIStatus = { status: 'ready' | 'unavailable'; configured: boolean; capabilities: string[]; version: string | null };
+export type AIStatus = { status: 'ready' | 'unavailable'; configured: boolean; capabilities: string[]; version: string | null;
+  readinessLatencyMs: number | null; redisLookups: { hits: number; misses: number } | null;
+};
 export type AIConfig = { revision: number; weights: MatchWeights; updatedAt: string };
 export type AIMetrics = {
   period: MetricsPeriod; since: string; requests: number; succeeded: number; failed: number; refused: number;
@@ -64,11 +66,17 @@ export function makeAdminAI(request: (path: string, options?: ApiRequest) => Pro
   }
   return {
     async status(signal: AbortSignal): Promise<AIStatus> {
-      const { status, configured, capabilities, version } = apiObject(await request(endpoint + 'status', { signal }));
+      const { status, configured, capabilities, version, readinessLatencyMs = null, redisLookups = null } =
+        apiObject(await request(endpoint + 'status', { signal }));
       if ((status !== 'ready' && status !== 'unavailable') || typeof configured !== 'boolean' ||
           !Array.isArray(capabilities) || capabilities.length > 20 || !capabilities.every(capability => text(capability, 64)) ||
           (version !== null && !text(version, 40)) || (status === 'ready' && !configured)) throw invalid();
-      return { status, configured, capabilities, version };
+      if (readinessLatencyMs !== null && (!integer(readinessLatencyMs) || status !== 'ready')) throw invalid();
+      const lookups = redisLookups === null ? null : apiObject(redisLookups);
+      const hits = lookups?.hits, misses = lookups?.misses;
+      if (lookups && (!integer(hits) || !integer(misses))) throw invalid();
+      return { status, configured, capabilities, version, readinessLatencyMs,
+        redisLookups: integer(hits) && integer(misses) ? { hits, misses } : null };
     },
     async config(signal: AbortSignal) { return config(await request(endpoint + 'config', { signal })); },
     async saveWeights(current: AIConfig, weights: MatchWeights, signal: AbortSignal) {
