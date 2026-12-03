@@ -20,7 +20,7 @@ export type ArbitrationAllocation = AllocationAmounts & {
   id: string; disputeId: string; mode: AllocationMode; reason: string; createdAt: string; execution: keyof typeof executionStates;
 };
 export type CaseReview = {
-  id: string; bookingId: string; subject: string; body: string; assetIds: string[]; createdAt: string;
+  id: string; bookingId: string; openedBy: string; subject: string; body: string; assetIds: string[]; createdAt: string;
   dismissedAt: string | null; dismissalReason: string | null; decision: ArbitrationAllocation | null;
   eligibleHeldMinor: number | null; feeLimitMinor: number | null; destinationRevision: number | null;
 };
@@ -65,9 +65,9 @@ function allocation(value: unknown, disputeId: string): ArbitrationAllocation {
 
 function dispute(value: unknown): CaseReview {
   const row = apiObject(value);
-  const { id, bookingId, subject, body, createdAt, assetIds, dismissedAt, dismissalReason,
+  const { id, bookingId, openedBy, subject, body, createdAt, assetIds, dismissedAt, dismissalReason,
     eligibleHeldMinor = null, feeLimitMinor = null, destinationRevision = null } = row;
-  if (!isId(id) || !isId(bookingId) || !content(subject, 3, 140) || !content(body, 20, 2000) || !time(createdAt) ||
+  if (!isId(id) || !isId(bookingId) || !isId(openedBy) || !content(subject, 3, 140) || !content(body, 20, 2000) || !time(createdAt) ||
       !Array.isArray(assetIds) || assetIds.length > 5 || !assetIds.every(isId) || new Set(assetIds).size !== assetIds.length ||
       (dismissedAt !== null && !time(dismissedAt)) || (dismissalReason !== null && !content(dismissalReason, 10, 2000)) ||
       (dismissedAt === null) !== (dismissalReason === null) ||
@@ -75,12 +75,33 @@ function dispute(value: unknown): CaseReview {
       (destinationRevision !== null && (!minor(destinationRevision) || destinationRevision === 0))) throw invalid();
   const decision = row.decision === null ? null : allocation(row.decision, id);
   if (decision && dismissedAt || (decision || dismissedAt) && eligibleHeldMinor !== null) throw invalid();
-  return { id, bookingId, subject, body, createdAt, assetIds, dismissedAt, dismissalReason,
+  return { id, bookingId, openedBy, subject, body, createdAt, assetIds, dismissedAt, dismissalReason,
     eligibleHeldMinor, feeLimitMinor, destinationRevision, decision };
 }
 
 export function makeDisputes(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
   return {
+    async bookingCase(bookingId: string, accountId: string, signal: AbortSignal) {
+      if (!isId(bookingId) || !isId(accountId)) throw invalid();
+      const row = apiObject(await request('bookings/' + bookingId + '/disputes', { signal }));
+      if (row.dispute === null) return null;
+      const current = dispute(row.dispute);
+      if (current.bookingId !== bookingId || (current.openedBy !== accountId && current.assetIds.length)) throw invalid();
+      return current;
+    },
+    async open(bookingId: string, accountId: string, draft: { subject: string; body: string; assetIds: string[] }, signal: AbortSignal) {
+      const subject = draft.subject.trim();
+      const body = draft.body.trim();
+      const assetIds = draft.assetIds.map(id => id.toLowerCase());
+      if (!isId(bookingId) || !isId(accountId) || !content(subject, 3, 140) || !content(body, 20, 2000) ||
+          assetIds.length > 5 || !assetIds.every(isId) || new Set(assetIds).size !== assetIds.length) {
+        throw new ApiError(400, 'INVALID_DISPUTE', 'Enter a subject of 3 to 140 characters and a description of 20 to 2,000 characters.');
+      }
+      const current = dispute(await request('bookings/' + bookingId + '/disputes', { method: 'POST', body: { subject, body, assetIds }, signal }));
+      if (current.bookingId !== bookingId || current.openedBy !== accountId || current.subject !== subject || current.body !== body ||
+          current.assetIds.length !== assetIds.length || current.assetIds.some((id, index) => id !== assetIds[index])) throw invalid();
+      return current;
+    },
     async list(state: DisputeQueue, cursor: string | undefined, signal: AbortSignal) {
       const { items, nextCursor } = apiObject(await request('admin/disputes', { query: { state, cursor }, signal }));
       if (!Array.isArray(items) || items.length > 30 || (nextCursor !== null && (!isId(nextCursor) || nextCursor === cursor))) throw invalid();
@@ -115,7 +136,9 @@ export function makeDisputes(request: (path: string, options?: ApiRequest) => Pr
       const row = apiObject(await request('arbitrations/' + saved.id, { signal }));
       const result = allocation(row, saved.disputeId);
       const { refundItems, payoutId, stripeFeeState } = row;
-      if (result.id !== saved.id || result.heldMinor !== saved.heldMinor || result.refundMinor !== saved.refundMinor ||
+      if (result.id !== saved.id || result.mode !== saved.mode || result.reason !== saved.reason ||
+          result.heldMinor !== saved.heldMinor || result.refundMinor !== saved.refundMinor ||
+          result.feeMinor !== saved.feeMinor || result.payoutMinor !== saved.payoutMinor ||
           (payoutId !== null && !isId(payoutId)) || !Array.isArray(refundItems) || refundItems.length > 2 ||
           (stripeFeeState !== null && stripeFeeState !== 'settled' && stripeFeeState !== 'review_required')) throw invalid();
       const refunds = refundItems.map(value => {

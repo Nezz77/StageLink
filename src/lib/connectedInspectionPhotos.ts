@@ -8,21 +8,23 @@ const maxUpload = 8 * 1024 * 1024;
 export type InspectionPhoto = { id: string; filename: string; status: string; ready: boolean; reason: string | null };
 type Request = (path: string, options?: ApiRequest) => Promise<unknown>;
 
-function photo(value: unknown): InspectionPhoto {
+type PrivatePhotoPurpose = 'inspection' | 'evidence';
+
+function photo(value: unknown, purpose: PrivatePhotoPurpose): InspectionPhoto {
   const row = apiObject(value);
-  if (row.purpose !== 'inspection' || !inspectionId(row.id) || typeof row.filename !== 'string' ||
+  if (row.purpose !== purpose || !inspectionId(row.id) || typeof row.filename !== 'string' ||
       !row.filename || row.filename.length > 120 || typeof row.status !== 'string' || !states.includes(row.status) ||
       (row.reason !== null && typeof row.reason !== 'string') || !Array.isArray(row.variants)) throw inspectionError();
   return { id: row.id, filename: row.filename, status: row.status, reason: row.reason,
     ready: row.status === 'ready' && row.variants.includes('display') };
 }
 
-export function makeInspectionPhotos(request: Request, origin: string, download: typeof fetch = fetch) {
+export function makeInspectionPhotos(request: Request, origin: string, download: typeof fetch = fetch, purpose: PrivatePhotoPurpose = 'inspection') {
   return {
     async list(signal: AbortSignal) {
       const row = apiObject(await request('me/assets', { signal }));
       if (!Array.isArray(row.assets) || row.assets.length > 100) throw inspectionError();
-      return row.assets.filter(value => apiObject(value).purpose === 'inspection').map(photo);
+      return row.assets.filter(value => apiObject(value).purpose === purpose).map(value => photo(value, purpose));
     },
     async upload(file: File, signal: AbortSignal) {
       if (!mimeTypes.includes(file.type) || file.size < 1 || file.size > maxUpload ||
@@ -34,7 +36,7 @@ export function makeInspectionPhotos(request: Request, origin: string, download:
       signal.throwIfAborted();
       const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
       const saved = photo(await request('assets/uploads', { method: 'POST',
-        body: { purpose: 'inspection', filename: file.name.trim(), mime: file.type, bytes: binary.byteLength, sha256 }, signal }));
+        body: { purpose, filename: file.name.trim(), mime: file.type, bytes: binary.byteLength, sha256 }, signal }), purpose);
       if (saved.status !== 'pending') throw inspectionError();
       const path = 'assets/' + saved.id + '/';
       await request(path + 'content', { method: 'PUT', binary, signal });
@@ -54,7 +56,7 @@ export function makeInspectionPhotos(request: Request, origin: string, download:
       const maxBytes = 9 * 1024 * 1024;
       if (!response.ok || response.headers.get('Content-Type') !== 'image/webp' || Number(response.headers.get('Content-Length')) > maxBytes) {
         await response.body?.cancel().catch(() => undefined);
-        throw new ApiError(response.status, 'PHOTO_UNAVAILABLE', 'This inspection photo is unavailable. Try loading it again.');
+        throw new ApiError(response.status, 'PHOTO_UNAVAILABLE', 'This photo is unavailable. Try loading it again.');
       }
       const image = await response.blob();
       if (image.size < 1 || image.size > maxBytes) throw inspectionError();
@@ -64,3 +66,5 @@ export function makeInspectionPhotos(request: Request, origin: string, download:
 }
 
 export const inspectionPhotos = configuredSessionApi ? makeInspectionPhotos(configuredSessionApi.request, configuredSessionApi.origin) : null;
+export const evidencePhotos = configuredSessionApi
+  ? makeInspectionPhotos(configuredSessionApi.request, configuredSessionApi.origin, fetch, 'evidence') : null;
