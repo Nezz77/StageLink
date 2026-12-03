@@ -6,6 +6,7 @@ import ConnectedAdminPayments from './ConnectedAdminPayments';
 import ConnectedMediaReview from './ConnectedMediaReview';
 import AdminAIEngine from './AdminAIEngine';
 import ConnectedAdminAI from './ConnectedAdminAI';
+import ConnectedAdminDisputes from './ConnectedAdminDisputes';
 import AdminAnalytics from './AdminAnalytics';
 import ConnectedCompletionReviews from './ConnectedCompletionReviews';
 import ConnectedDepositClaimReview from './ConnectedDepositClaimReview';
@@ -36,7 +37,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
       { id: 'media-review', icon: ClipboardCheck, label: 'Media review' },
       { id: 'payout-destinations', icon: CreditCard, label: 'Payout destinations' },
     ] : []),
-    { id: 'disputes', icon: TriangleAlert, label: 'Disputes', count: pending('disputes') },
+    { id: 'disputes', icon: TriangleAlert, label: 'Disputes', count: account?.activeRole === 'admin' ? undefined : pending('disputes') },
     { id: 'ai-engine', icon: BrainCircuit, label: 'AI Engine' }, { id: 'system', icon: Cpu, label: 'System' }, { id: 'support', icon: MessageCircle, label: 'Support', count: pending('support') },
   ];
   return <DashboardShell controls={roleControl} role="admin" navItems={nav} activeTab={activeTab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())}>
@@ -44,7 +45,10 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
       ? <ConnectedAdminPayments key={`${account.id}:${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />
       : <AdminPayments key={`${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />)}
     {activeTab === 'analytics' && <AdminAnalytics onNavigate={navigate} onPayment={openPayment} />}
-    {(activeTab === 'verification' || activeTab === 'disputes' || activeTab === 'support') && <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />}
+    {(activeTab === 'verification' || activeTab === 'support') && <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />}
+    {activeTab === 'disputes' && (account?.activeRole === 'admin'
+      ? <ConnectedAdminDisputes key={account.id} onPayment={openPayment} />
+      : <AdminReviewDesk kind="disputes" onPayment={openPayment} />)}
     {activeTab === 'ai-engine' && (account?.activeRole === 'admin' ? <ConnectedAdminAI key={account.id} /> : <AdminAIEngine />)}
     {activeTab === 'system' && <SystemControls />}
     {activeTab === 'completion-review' && account?.activeRole === 'admin' && <ConnectedCompletionReviews key={account.id} />}
