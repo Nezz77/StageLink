@@ -3,6 +3,7 @@ import { BarChart3, ClipboardCheck, CreditCard, Cpu, BrainCircuit, MessageCircle
 import DashboardShell from './DashboardShell';
 import AdminPayments from './AdminPayments';
 import ConnectedAdminPayments from './ConnectedAdminPayments';
+import ConnectedMediaReview from './ConnectedMediaReview';
 import AdminAIEngine from './AdminAIEngine';
 import AdminAnalytics from './AdminAnalytics';
 import ConnectedCompletionReviews from './ConnectedCompletionReviews';
@@ -31,6 +32,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
       { id: 'completion-review', icon: ClipboardCheck, label: 'Completion review' },
       { id: 'deposit-claims', icon: ClipboardCheck, label: 'Deposit claims' },
       { id: 'provider-reviews', icon: UsersRound, label: 'Provider profiles' },
+      { id: 'media-review', icon: ClipboardCheck, label: 'Media review' },
       { id: 'payout-destinations', icon: CreditCard, label: 'Payout destinations' },
     ] : []),
     { id: 'disputes', icon: TriangleAlert, label: 'Disputes', count: pending('disputes') },
@@ -46,6 +48,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     {activeTab === 'system' && <SystemControls />}
     {activeTab === 'completion-review' && account?.activeRole === 'admin' && <ConnectedCompletionReviews key={account.id} />}
     {activeTab === 'deposit-claims' && account?.activeRole === 'admin' && <ConnectedDepositClaimReview key={account.id} />}
+    {activeTab === 'media-review' && account?.activeRole === 'admin' && <ConnectedMediaReview key={account.id} />}
     {activeTab === 'provider-reviews' && account?.activeRole === 'admin' && <ProviderProfileReview account={account} />}
     {activeTab === 'payout-destinations' && account?.activeRole === 'admin' && <ProviderProfileReview account={account} payout />}
   </DashboardShell>;

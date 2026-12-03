@@ -4,6 +4,7 @@ import { ApiError } from '../lib/apiTransport';
 import { connectedMarketplace, targetKey, type CatalogItem, type CatalogKind, type SavedItem, type Target } from '../lib/connectedMarketplace';
 import { Empty, SearchField } from './DashboardUI';
 import ConnectedBookingRequest from './ConnectedBookingRequest';
+import ConnectedPublicPortfolio from './ConnectedPublicPortfolio';
 
 type View = CatalogKind | 'saved';
 type Filter = 'all' | 'artists' | 'rentals' | 'unavailable';
@@ -14,9 +15,10 @@ const tabs: { id: Filter; label: string }[] = [
 const price = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
 const failure = (issue: unknown) => issue instanceof ApiError ? issue.message : 'StageLink could not complete the request. Try again.';
 
-function CatalogResults({ kind, query, saved, pending, toggle, requestBooking }: {
+function CatalogResults({ kind, query, saved, pending, toggle, requestBooking, viewPortfolio }: {
   kind: CatalogKind; query: string; saved: Map<string, SavedItem> | null; pending: ReadonlySet<string>; toggle: (item: Target) => void;
   requestBooking: (item: CatalogItem) => void;
+  viewPortfolio: (ownerId: string, name: string) => void;
 }) {
   const [results, setResults] = useState<{ items: CatalogItem[]; cursor: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -65,6 +67,7 @@ function CatalogResults({ kind, query, saved, pending, toggle, requestBooking }:
           <p>{item.provider}{item.city ? ' · ' + item.city : ''}</p>
           <strong>{price.format(item.priceMinor / 100)}{kind === 'rental' ? ' / day' : ' base price'}</strong>
           <div className="pw-actions">
+            {item.ownerId && <button type="button" className="btn-ghost" onClick={() => item.ownerId && viewPortfolio(item.ownerId, item.provider)}>Artist portfolio</button>}
             <button type="button" className="btn-primary" aria-label={'Request booking · ' + item.title}
               onClick={() => requestBooking(item)}>Request booking</button>
             <button type="button" className="btn-ghost" aria-label={(selected ? 'Remove ' : 'Save ') + item.title}
@@ -92,6 +95,7 @@ export default function ConnectedMarketplace({ view, onBrowse, onViewBookings }:
   const [catalogSearch, setCatalogSearch] = useState('');
   const [query, setQuery] = useState('');
   const [bookingItem, setBookingItem] = useState<CatalogItem | null>(null);
+  const [portfolio, setPortfolio] = useState<{ ownerId: string; name: string } | null>(null);
   const bookingAttempts = useRef(new Map<string, string>());
   useEffect(() => {
     if (!connectedMarketplace) {
@@ -181,8 +185,9 @@ export default function ConnectedMarketplace({ view, onBrowse, onViewBookings }:
         <button type="submit" className="btn-ghost">Search</button>
       </form>
       <CatalogResults key={view + ':' + query} kind={view} query={query} saved={saved} pending={pending}
-        toggle={item => void toggle(item)} requestBooking={setBookingItem} />
+        toggle={item => void toggle(item)} requestBooking={setBookingItem} viewPortfolio={(ownerId, name) => setPortfolio({ ownerId, name })} />
     </>}
+    {portfolio && <ConnectedPublicPortfolio key={portfolio.ownerId} {...portfolio} onClose={() => setPortfolio(null)} />}
     {bookingItem && <ConnectedBookingRequest key={bookingItem.targetId} item={bookingItem} attempts={bookingAttempts.current}
       onClose={() => setBookingItem(null)} onViewBookings={() => { setBookingItem(null); onViewBookings(); }} />}
   </div>;
