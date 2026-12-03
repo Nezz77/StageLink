@@ -20,10 +20,23 @@ export type OvertimeProposal = {
   id: string; version: number; proposedBy: string; minutes: number; amountMinor: number;
   status: Decision | 'pending'; createdAt: string;
 };
-type Completion = {
+export type BookingCompletion = {
   reportedAt: string; verifiedAt: string | null; originalMinor: number; overtimeMinor: number; overtimeMinutes: number;
   advanceMinor: number; balanceMinor: number; platformFeeMinor: number;
 };
+
+export function readBookingCompletion(value: unknown, bookingId: string, reporterId?: string): BookingCompletion {
+  const row = apiObject(value);
+  if (row.bookingId !== bookingId || !isId(row.reportedBy) || (reporterId && row.reportedBy !== reporterId) ||
+      row.currency !== 'LKR' || !isDate(row.reportedAt) || (row.verifiedAt !== null && !isDate(row.verifiedAt)) ||
+      !integer(row.originalMinor, 1, maxMinor) || !integer(row.advanceMinor, 1, row.originalMinor) ||
+      !integer(row.overtimeMinor, 0, maxMinor - row.originalMinor) || !integer(row.overtimeMinutes, 0, 1440) ||
+      !integer(row.balanceMinor, 0, maxMinor) || !integer(row.platformFeeMinor, 0, row.originalMinor) ||
+      row.balanceMinor !== row.originalMinor + row.overtimeMinor - row.advanceMinor) throw invalid();
+  return { reportedAt: row.reportedAt, verifiedAt: row.verifiedAt, originalMinor: row.originalMinor,
+    advanceMinor: row.advanceMinor, overtimeMinor: row.overtimeMinor, overtimeMinutes: row.overtimeMinutes,
+    balanceMinor: row.balanceMinor, platformFeeMinor: row.platformFeeMinor };
+}
 
 function overtime(value: unknown, booking: BookingParticipant): OvertimeProposal {
   const row = apiObject(value);
@@ -49,20 +62,12 @@ export function makeBookingLifecycle(request: (path: string, options?: ApiReques
       if (row.bookingId !== booking.id || row.recordedBy !== actor || row.method !== 'manual' || !isDate(row.recordedAt)) throw invalid();
       return row.recordedAt;
     },
-    async report(booking: BookingParticipant, actor: string, signal: AbortSignal): Promise<Completion> {
+    async report(booking: BookingParticipant, actor: string, signal: AbortSignal): Promise<BookingCompletion> {
       if (!participant(booking, actor) || actor !== booking.providerId) throw invalid();
-      const row = apiObject(await request(lifecyclePath(booking, 'completion'), {
+      const row = await request(lifecyclePath(booking, 'completion'), {
         method: 'POST', body: { confirmed: true }, signal,
-      }));
-      if (row.bookingId !== booking.id || row.reportedBy !== actor || row.currency !== 'LKR' || !isDate(row.reportedAt) ||
-          (row.verifiedAt !== null && !isDate(row.verifiedAt)) || !integer(row.originalMinor, 1, maxMinor) ||
-          !integer(row.advanceMinor, 1, row.originalMinor) || !integer(row.overtimeMinor, 0, maxMinor - row.originalMinor) ||
-          !integer(row.overtimeMinutes, 0, 1440) || !integer(row.balanceMinor, 0, maxMinor) ||
-          !integer(row.platformFeeMinor, 0, row.originalMinor) ||
-          row.balanceMinor !== row.originalMinor + row.overtimeMinor - row.advanceMinor) throw invalid();
-      return { reportedAt: row.reportedAt, verifiedAt: row.verifiedAt, originalMinor: row.originalMinor,
-        advanceMinor: row.advanceMinor, overtimeMinor: row.overtimeMinor, overtimeMinutes: row.overtimeMinutes,
-        balanceMinor: row.balanceMinor, platformFeeMinor: row.platformFeeMinor };
+      });
+      return readBookingCompletion(row, booking.id, actor);
     },
     async history(booking: BookingParticipant, beforeVersion: number | undefined, signal: AbortSignal) {
       if (booking.kind !== 'gig' || (beforeVersion !== undefined && !integer(beforeVersion, 1, maxMinor))) throw invalid();
