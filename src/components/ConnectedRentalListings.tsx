@@ -10,6 +10,7 @@ import {
 import { equipmentErrors, specFields } from '../lib/equipmentSpecs';
 import ConfirmDialog from './ConfirmDialog';
 import ConnectedEquipmentReference from './ConnectedEquipmentReference';
+import ConnectedInventoryUnits from './ConnectedInventoryUnits';
 import { BackButton, Badge, Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 
 const currency = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
@@ -83,6 +84,7 @@ function RentalEditor({ initial, inventory, verified, onChange, onClose }: {
   initial: RentalListing | null; inventory: RentalListing[]; verified: boolean;
   onChange: (listing: RentalListing) => void; onClose: () => void;
 }) {
+  const [manageUnits, setManageUnits] = useState(false);
   const api = connectedRentals;
   const [record, setRecord] = useState(initial);
   const [kind, setKind] = useState<RentalKind>(initial?.kind ?? 'equipment');
@@ -225,6 +227,13 @@ function RentalEditor({ initial, inventory, verified, onChange, onClose }: {
         </fieldset>
       </form>
     </Panel>
+    {record?.kind === 'equipment' && record.status !== 'archived' && <Panel title="Serial-number inventory" action={
+      <button className="btn-ghost" type="button" aria-expanded={manageUnits} disabled={busy}
+        onClick={() => setManageUnits(current => !current)}>{manageUnits ? 'Hide serial numbers' : 'Manage serial numbers'}</button>
+    }>
+      {manageUnits ? <ConnectedInventoryUnits key={record.id} listingId={record.id} published={record.status === 'published'} disabled={busy} />
+        : <p className="mg-muted">Register physical units and review their custody, return, and maintenance history.</p>}
+    </Panel>}
     <Panel title="Refundable security deposit">
       {record ? <form aria-label="Security deposit policy" onSubmit={saveDeposit}>
         <fieldset disabled={busy} className="grid gap-4">
