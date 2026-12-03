@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { configuredSessionApi, type ApiAccount } from '../lib/apiSession';
 import { ApiError } from '../lib/apiTransport';
+import ConnectedArtistWriting from './ConnectedArtistWriting';
 import { artistCategories, equipmentCategories, lkrToMinor, type ArtistDetails, type ProviderInput, type ProviderKind, type ProviderProfile, type RenterDetails } from '../lib/providerProfile';
 import { Badge, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 
@@ -61,6 +62,7 @@ export default function ConnectedProviderProfile({ kind, account }: { kind: Prov
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
+  const biography = useRef<HTMLTextAreaElement>(null);
   const guard = useDraftGuard(dirty, 'Save your provider profile or discard the unsaved changes before leaving.');
   const isArtist = kind === 'artist';
   const title = isArtist ? 'Public artist profile' : 'Public equipment provider profile';
@@ -153,7 +155,7 @@ export default function ConnectedProviderProfile({ kind, account }: { kind: Prov
             <label className="mg-field">Latitude<input name="latitude" type="number" min={-90} max={90} step="any" defaultValue={profile?.latitude ?? ''} /></label>
             <label className="mg-field">Longitude<input name="longitude" type="number" min={-180} max={180} step="any" defaultValue={profile?.longitude ?? ''} /></label>
           </div>
-          <label className="mg-field">Public biography<textarea name="bio" required minLength={20} maxLength={2000} rows={4} defaultValue={profile?.bio} /></label>
+          <label className="mg-field">Public biography<textarea ref={biography} name="bio" required minLength={20} maxLength={2000} rows={4} defaultValue={profile?.bio} /></label>
           {isArtist ? <div className="mg-fields">
             <label className="mg-field">Artist category<select name="category" defaultValue={artist?.category ?? artistCategories[0]}>{artistCategories.map(category => <option key={category}>{category}</option>)}</select></label>
             <label className="mg-field">Genres (comma separated)<input name="genres" maxLength={327} required defaultValue={artist?.genres.join(', ')} /></label>
@@ -186,6 +188,16 @@ export default function ConnectedProviderProfile({ kind, account }: { kind: Prov
         {!account.emailVerified && <Notice>Verify your email before submitting your profile for review.</Notice>}
       </form>}
     </Panel>
+    {isArtist && loaded && !loading && <ConnectedArtistWriting key={editVersion} kind="bio"
+      artistName={profile?.displayName ?? account.displayName} genres={artist?.genres.join(', ').slice(0, 160)}
+      verified={account.emailVerified} disabled={operation !== null} onApply={suggestion => {
+        if ('bio' in suggestion && biography.current) {
+          biography.current.value = suggestion.bio;
+          biography.current.focus();
+          setDirty(true);
+          setNotice('Biography added to your draft. Save to keep it.');
+        }
+      }} />}
     {guard}
   </div>;
 }
