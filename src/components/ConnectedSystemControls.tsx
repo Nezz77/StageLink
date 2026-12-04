@@ -3,7 +3,7 @@ import { ApiError } from '../lib/apiTransport';
 import { auditLabels, colomboDateTime, connectedSystem, publicSystem, systemId,
   type AdminAnnouncement, type AuditEntry, type MaintenanceStatus, type SystemAction } from '../lib/connectedSystem';
 import ConnectedReminderQueue from './ConnectedReminderQueue';
-import ConnectedSmsCampaigns from './ConnectedSmsCampaigns';
+import { ConnectedEmailCampaigns, ConnectedSmsCampaigns } from './ConnectedCampaigns';
 import CommunicationReadiness from './CommunicationReadiness';
 import { Badge, Modal, Notice, Panel } from './DashboardUI';
 
@@ -81,6 +81,7 @@ function CommandForm({ command, busy, error, onClose, onSubmit }: {
 }
 
 export default function ConnectedSystemControls() {
+  const [promotionalEmailEnabled, setPromotionalEmailEnabled] = useState(false);
   const [current, setCurrent] = useState<MaintenanceStatus | null>(null);
   const [health, setHealth] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const [announcements, setAnnouncements] = useState<Page<AdminAnnouncement> | null>(null);
@@ -186,9 +187,10 @@ export default function ConnectedSystemControls() {
       <Panel title="Backend readiness"><Badge value={health === 'ready' ? 'live' : 'pending'}>{health === 'ready' ? 'Ready · PostgreSQL and Redis' : health === 'checking' ? 'Checking…' : 'Unavailable'}</Badge></Panel>
       <Panel title="Booking and account writes"><Badge value={current?.maintenance ? 'paused' : 'live'}>{current ? current.maintenance ? 'Read-only maintenance' : 'Available' : 'Unknown'}</Badge></Panel>
     </div>
-    <CommunicationReadiness />
+    <CommunicationReadiness onPromotionalEmailStatus={setPromotionalEmailEnabled} />
     <ConnectedReminderQueue />
     <ConnectedSmsCampaigns />
+    <ConnectedEmailCampaigns enabled={promotionalEmailEnabled} />
     <div className="mg-split">
       <Panel title="Workspace controls">
         <div className="mg-control"><div><h3>Maintenance mode</h3><p>{current?.message ?? 'Control read-only maintenance for StageLink.'}</p></div>
