@@ -72,6 +72,10 @@ import {
   type Status,
 } from "../lib/pipeline"
 import MessagesCenter from "./MessagesCenter"
+import ConnectedMessages from "./ConnectedMessages"
+import { requestDashboardNavigation } from "./DashboardUI"
+import { useBackendAccount } from "../lib/BackendAccountContext"
+import type { Enquiry } from "../lib/connectedEnquiries"
 import { InstallmentHistory, OvertimePanel, PaymentChoice, SettlementSummary } from "./BookingSettlement"
 import "../pipeline.css"
 
@@ -1014,6 +1018,7 @@ export default function BookingWorkspace({
   initialServiceId,
   initialPackageChoice,
   initialInquiryId,
+  initialEnquiry,
   onBack,
   onGoToLanding,
   roleControl,
@@ -1023,11 +1028,13 @@ export default function BookingWorkspace({
   initialServiceId?: string
   initialPackageChoice?: PackageChoice
   initialInquiryId?: string
+  initialEnquiry?: Enquiry
   roleControl?: ReactNode
   onBack: () => void
   onGoToLanding: () => void
 }) {
   const { actor, state, dispatch, options, getBooking } = useBooking()
+  const backend = useBackendAccount()
   const [section, setSection] = useState<WorkspaceSection>(initialSection)
   const [screen, setScreen] = useState<Screen>(() => initialServiceId ? { kind: "form", form: { ...blankForm(), ...initialPackageChoice, serviceId: initialServiceId, quantity: "1", end: packageSnapshot(serviceFor(initialServiceId, options.catalog), initialPackageChoice ?? {}) ? packageEnd("19:00", packageSnapshot(serviceFor(initialServiceId, options.catalog), initialPackageChoice ?? {})!.durationMinutes) : "22:00" } } : initialBookingId && initialSection !== "chat"
     ? { kind: initialSection === "payments" ? "payment" : "details", id: initialBookingId } : { kind: "list" })
@@ -1059,9 +1066,10 @@ export default function BookingWorkspace({
   const requestNavigation = (run: () => void) => {
     if (screen.kind === "form" || screen.kind === "review")
       setFormGuard({ run })
-    else run()
+    else requestDashboardNavigation(run)
   }
   const role = actor === "artist" || actor === "renter" ? actor : "customer"
+  const connectedChat = backend.connected && section === "chat" ? backend.account : null
   const bookings = state.bookings.filter((record) => visibleTo(record, actor))
   const unread = bookings.reduce(
     (sum, record) => sum + unreadFor(state, record, actor),
@@ -1140,6 +1148,7 @@ export default function BookingWorkspace({
       role={role}
       navItems={navItems}
       activeTab={section}
+      connectedContent={Boolean(connectedChat)}
       onNavigate={(target) =>
         requestNavigation(target === "dashboard" ? onBack : () => navigate(target as WorkspaceSection))
       }
@@ -1157,7 +1166,7 @@ export default function BookingWorkspace({
           </button>
           <span>BOOK · PAY · CONNECT</span>
         </div>
-        <p className="pw-caption">Temporary demo · refreshing resets bookings, payments, saved drafts and chat. Switch roles in this tab to continue the same session.</p>
+        {!connectedChat && <p className="pw-caption">Temporary demo · refreshing resets bookings, payments, saved drafts and chat. Switch roles in this tab to continue the same session.</p>}
         {notice && (
           <p className="pw-notice" role="status">
             <Check size={15} />
@@ -1213,7 +1222,9 @@ export default function BookingWorkspace({
             onPay={() => openCheckout(selected)}
           />
         ) : section === "chat" ? (
-          <MessagesCenter initialBookingId={chatId} initialInquiryId={initialInquiryId} onOpenBooking={open} onOpenCheckout={id => { const record = getBooking(id); if (record) openCheckout(record); }} />
+          connectedChat
+            ? <ConnectedMessages key={connectedChat.id + ':' + role + ':' + (chatId ?? '')} role={role} accountId={connectedChat.id} initialBookingId={chatId} initialEnquiry={initialEnquiry} />
+            : <MessagesCenter initialBookingId={chatId} initialInquiryId={initialInquiryId} onOpenBooking={open} onOpenCheckout={id => { const record = getBooking(id); if (record) openCheckout(record); }} />
         ) : section === "calendar" ? (
           <CalendarView
             bookings={bookings}

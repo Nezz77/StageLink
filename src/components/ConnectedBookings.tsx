@@ -40,8 +40,9 @@ function Milestones({ booking, journey }: { booking: BookingSummary; journey: Jo
   </section>;
 }
 
-function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
+function JourneyDrawer({ booking, provider, onClose, onUpdate, startInConversation = false }: {
   booking: BookingSummary; provider: boolean; onClose: () => void; onUpdate: (updated: BookingSummary) => void;
+  startInConversation?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const payments = useRef<HTMLDivElement>(null);
@@ -50,12 +51,14 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const refreshJourney = useCallback(() => setAttempt(value => value + 1), []);
-  const [conversationOpen, setConversationOpen] = useState(false);
+  const [conversationOpen, setConversationOpen] = useState(startInConversation);
+  const conversation = useRef<HTMLDivElement>(null);
   const conversationId = useId();
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = dialog.current;
     panel?.showModal();
+    if (startInConversation) conversation.current?.focus();
     return () => { panel?.close(); previous?.focus(); };
   }, []);
   useEffect(() => {
@@ -104,7 +107,7 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
         aria-controls={conversationId} onClick={() => setConversationOpen(open => !open)}>
         {conversationOpen ? 'Hide booking conversation' : 'Open booking conversation'}
       </button>
-      <div id={conversationId} hidden={!conversationOpen}>{conversationOpen &&
+      <div ref={conversation} tabIndex={startInConversation ? -1 : undefined} id={conversationId} hidden={!conversationOpen}>{conversationOpen &&
         <ConnectedBookingConversation booking={booking} onUpdate={onUpdate}
           onPayments={!provider && journey?.agreed ? () => payments.current?.focus() : undefined} />}
       </div>
@@ -167,14 +170,20 @@ function CheckoutReturnSummary({ accountId, orderId, onView, onDismiss }: {
 type DeskProps = {
   accountId: string; status: BookingState | ''; providerRole?: 'artist' | 'renter'; onBrowse?: () => void;
   paymentReturnId?: string | null; onDismissPaymentReturn?: () => void;
+  conversations?: { initialBookingId?: string };
 };
 
-function BookingResults({ accountId, status, providerRole, onBrowse, paymentReturnId, onDismissPaymentReturn }: DeskProps) {
+function BookingResults({ accountId, status, providerRole, onBrowse, paymentReturnId, onDismissPaymentReturn, conversations }: DeskProps) {
   const [page, setPage] = useState<{ items: BookingSummary[]; nextCursor: string | null } | null>(null);
   const [selected, setSelected] = useState<BookingSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [conversationError, setConversationError] = useState('');
   const active = useRef<AbortController | null>(null);
+  const direct = useRef<AbortController | null>(null);
+  const matchesRole = useCallback((item: BookingSummary) => providerRole
+    ? item.providerId === accountId && item.kind === (providerRole === 'artist' ? 'gig' : 'rental')
+    : item.customerId === accountId, [accountId, providerRole]);
   async function load(cursor?: string) {
     if (!connectedBookings || active.current) return;
     const controller = new AbortController();
@@ -184,9 +193,7 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
     try {
       const result = await connectedBookings.page(status, cursor, controller.signal);
       if (!controller.signal.aborted) setPage(previous => ({
-        items: [...(cursor ? previous?.items ?? [] : []), ...result.items.filter(item => providerRole
-          ? item.providerId === accountId && item.kind === (providerRole === 'artist' ? 'gig' : 'rental')
-          : item.customerId === accountId)],
+        items: [...(cursor ? previous?.items ?? [] : []), ...result.items.filter(matchesRole)],
         nextCursor: result.nextCursor,
       }));
     } catch (issue) {
@@ -199,6 +206,20 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
     void load();
     return () => { active.current?.abort(); active.current = null; };
   }, [accountId, status, providerRole]);
+  useEffect(() => {
+    const id = conversations?.initialBookingId;
+    if (!id || !connectedBookings) return;
+    const controller = new AbortController();
+    direct.current = controller;
+    setConversationError('');
+    connectedBookings.detail(id, controller.signal).then(item => {
+      if (!matchesRole(item)) throw new Error('The booking does not belong to this workspace.');
+      if (!controller.signal.aborted) setSelected(item);
+    }).catch(() => {
+      if (!controller.signal.aborted) setConversationError('This booking conversation is unavailable in your workspace.');
+    });
+    return () => controller.abort();
+  }, [conversations?.initialBookingId, matchesRole]);
   const updateBooking = useCallback((updated: BookingSummary) => {
     setSelected(updated);
     setPage(previous => previous && ({
@@ -211,6 +232,7 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
     {paymentReturnId && onDismissPaymentReturn && <CheckoutReturnSummary key={paymentReturnId} accountId={accountId} orderId={paymentReturnId}
       onView={setSelected} onDismiss={onDismissPaymentReturn} />}
     {error && <p role="alert" className="pw-alert">{error} <button type="button" className="btn-ghost" onClick={() => void load(page?.nextCursor ?? undefined)}>Try again</button></p>}
+    {conversationError && <p role="alert" className="pw-alert">{conversationError}</p>}
     {loading && <p role="status" className="mg-muted">Loading bookings…</p>}
     {page && !page.nextCursor && !items.length && <Empty title={status ? 'No bookings match this status.' : 'You have no bookings yet.'}
       action={!status && onBrowse && <button type="button" className="btn-primary" onClick={onBrowse}>Browse artists</button>} />}
@@ -219,10 +241,13 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
       <h2>{item.title}</h2>
       <p>{item.kind === 'gig' ? 'Artist booking' : item.includesEquipment === false ? 'Venue rental' : 'Equipment rental'}</p>
       <time dateTime={item.startsAt}>{dateLabel(item.startsAt)} (Sri Lanka time)</time>
-      <div className="pw-actions"><button type="button" className="btn-ghost" aria-label={'View booking · ' + item.title} onClick={() => setSelected(item)}>View booking</button></div>
+      <div className="pw-actions"><button type="button" className="btn-ghost"
+        aria-label={(conversations ? 'Open conversation · ' : 'View booking · ') + item.title}
+        onClick={() => { direct.current?.abort(); setSelected(item); }}>{conversations ? 'Open conversation' : 'View booking'}</button></div>
     </article>)}</div>
     {!error && page?.nextCursor && <button type="button" className="btn-ghost" disabled={loading} onClick={() => void load(page.nextCursor ?? undefined)}>Load more bookings</button>}
-    {selected && <JourneyDrawer booking={selected} provider={Boolean(providerRole)} onUpdate={updateBooking} onClose={() => setSelected(null)} />}
+    {selected && <JourneyDrawer key={selected.id} booking={selected} provider={Boolean(providerRole)} onUpdate={updateBooking}
+      startInConversation={Boolean(conversations)} onClose={() => setSelected(null)} />}
   </>;
 }
 
@@ -231,13 +256,13 @@ export default function ConnectedBookings({ initialStatus = '', heading, ...prop
 }) {
   const [status, setStatus] = useState<BookingState | ''>(initialStatus);
   return <div className="mg-page">
-    <div className="sl-intro"><div><h1>{heading ?? (props.providerRole ? initialStatus === 'held' ? 'Booking requests' : 'Booking desk' : 'My bookings')}</h1></div></div>
-    <label className="mg-field">Booking status
+    {props.conversations ? <h2>Booking conversations</h2> : <div className="sl-intro"><div><h1>{heading ?? (props.providerRole ? initialStatus === 'held' ? 'Booking requests' : 'Booking desk' : 'My bookings')}</h1></div></div>}
+    {!props.conversations && <label className="mg-field">Booking status
       <select value={status} onChange={event => setStatus(event.target.value as BookingState | '')}>
         <option value="">All bookings</option>
         {Object.entries(bookingStatus).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-    </label>
+    </label>}
     <BookingResults key={props.accountId + ':' + status} {...props} status={status} />
   </div>;
 }
