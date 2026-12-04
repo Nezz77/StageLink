@@ -40,7 +40,7 @@ function Milestones({ booking, journey }: { booking: BookingSummary; journey: Jo
   </section>;
 }
 
-function JourneyDrawer({ booking, provider, onClose, onUpdate, startInConversation = false }: {
+export function JourneyDrawer({ booking, provider, onClose, onUpdate, startInConversation = false }: {
   booking: BookingSummary; provider: boolean; onClose: () => void; onUpdate: (updated: BookingSummary) => void;
   startInConversation?: boolean;
 }) {
