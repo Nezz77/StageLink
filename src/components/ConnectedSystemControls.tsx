@@ -3,6 +3,8 @@ import { ApiError } from '../lib/apiTransport';
 import { auditLabels, colomboDateTime, connectedSystem, publicSystem, systemId,
   type AdminAnnouncement, type AuditEntry, type MaintenanceStatus, type SystemAction } from '../lib/connectedSystem';
 import ConnectedReminderQueue from './ConnectedReminderQueue';
+import ConnectedSmsCampaigns from './ConnectedSmsCampaigns';
+import CommunicationReadiness from './CommunicationReadiness';
 import { Badge, Modal, Notice, Panel } from './DashboardUI';
 
 const date = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' });
@@ -184,7 +186,9 @@ export default function ConnectedSystemControls() {
       <Panel title="Backend readiness"><Badge value={health === 'ready' ? 'live' : 'pending'}>{health === 'ready' ? 'Ready · PostgreSQL and Redis' : health === 'checking' ? 'Checking…' : 'Unavailable'}</Badge></Panel>
       <Panel title="Booking and account writes"><Badge value={current?.maintenance ? 'paused' : 'live'}>{current ? current.maintenance ? 'Read-only maintenance' : 'Available' : 'Unknown'}</Badge></Panel>
     </div>
+    <CommunicationReadiness />
     <ConnectedReminderQueue />
+    <ConnectedSmsCampaigns />
     <div className="mg-split">
       <Panel title="Workspace controls">
         <div className="mg-control"><div><h3>Maintenance mode</h3><p>{current?.message ?? 'Control read-only maintenance for StageLink.'}</p></div>
