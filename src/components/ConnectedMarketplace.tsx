@@ -5,6 +5,8 @@ import { connectedMarketplace, targetKey, type CatalogItem, type CatalogKind, ty
 import { Empty, SearchField } from './DashboardUI';
 import ConnectedBookingRequest from './ConnectedBookingRequest';
 import ConnectedPublicPortfolio from './ConnectedPublicPortfolio';
+import ConnectedEnquiryForm from './ConnectedEnquiryForm';
+import type { Enquiry } from '../lib/connectedEnquiries';
 
 type View = CatalogKind | 'saved';
 type Filter = 'all' | 'artists' | 'rentals' | 'unavailable';
@@ -17,11 +19,12 @@ const failure = (issue: unknown) => issue instanceof ApiError ? issue.message : 
 
 type CatalogActions = {
   requestBooking: (item: CatalogItem) => void;
+  requestEnquiry?: (item: CatalogItem) => void;
   viewPortfolio: (ownerId: string, name: string) => void;
   save?: { items: Map<string, SavedItem> | null; pending: ReadonlySet<string>; toggle: (item: Target) => void };
 };
 
-export function CatalogCards({ items, requestBooking, viewPortfolio, save, heading: Heading = 'h2' }: CatalogActions & { items: CatalogItem[]; heading?: 'h2' | 'h3' }) {
+export function CatalogCards({ items, requestBooking, requestEnquiry, viewPortfolio, save, heading: Heading = 'h2' }: CatalogActions & { items: CatalogItem[]; heading?: 'h2' | 'h3' }) {
   return <div className="m4-saved-grid">{items.map(item => {
     const key = targetKey(item);
     const selected = save?.items?.has(key) ?? false;
@@ -37,6 +40,8 @@ export function CatalogCards({ items, requestBooking, viewPortfolio, save, headi
           onClick={() => viewPortfolio(owner, item.provider)}>Artist portfolio</button>}
         <button type="button" className="btn-primary" aria-label={'Request booking · ' + item.title}
           onClick={() => requestBooking(item)}>Request booking</button>
+        {requestEnquiry && <button type="button" className="btn-ghost" aria-label={'Send an enquiry · ' + item.title}
+          onClick={() => requestEnquiry(item)}>Send an enquiry</button>}
         {save && <button type="button" className="btn-ghost" aria-label={(selected ? 'Remove ' : 'Save ') + item.title}
           disabled={!save.items || save.pending.has(key)} aria-pressed={selected} onClick={() => save.toggle(item)}>
           <Heart className="w-4 h-4" aria-hidden="true" /> {save.pending.has(key) ? 'Saving…' : selected ? 'Saved' : 'Save'}
@@ -88,7 +93,9 @@ export function CatalogResults({ kind, query, ...actions }: CatalogActions & { k
   </>;
 }
 
-export default function ConnectedMarketplace({ view, onBrowse, onViewBookings }: { view: View; onBrowse: () => void; onViewBookings: () => void }) {
+export default function ConnectedMarketplace({ view, onBrowse, onViewBookings, onOpenEnquiry }: {
+  view: View; onBrowse: () => void; onViewBookings: () => void; onOpenEnquiry?: (thread: Enquiry) => void;
+}) {
   const [saved, setSaved] = useState<Map<string, SavedItem> | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState('');
@@ -101,6 +108,7 @@ export default function ConnectedMarketplace({ view, onBrowse, onViewBookings }:
   const [catalogSearch, setCatalogSearch] = useState('');
   const [query, setQuery] = useState('');
   const [bookingItem, setBookingItem] = useState<CatalogItem | null>(null);
+  const [enquiryItem, setEnquiryItem] = useState<CatalogItem | null>(null);
   const [portfolio, setPortfolio] = useState<{ ownerId: string; name: string } | null>(null);
   const bookingAttempts = useRef(new Map<string, string>());
   useEffect(() => {
@@ -192,10 +200,12 @@ export default function ConnectedMarketplace({ view, onBrowse, onViewBookings }:
       </form>
       <CatalogResults key={view + ':' + query} kind={view} query={query}
         save={{ items: saved, pending, toggle: item => void toggle(item) }} requestBooking={setBookingItem}
-        viewPortfolio={(ownerId, name) => setPortfolio({ ownerId, name })} />
+        requestEnquiry={onOpenEnquiry ? setEnquiryItem : undefined} viewPortfolio={(ownerId, name) => setPortfolio({ ownerId, name })} />
     </>}
     {portfolio && <ConnectedPublicPortfolio key={portfolio.ownerId} {...portfolio} onClose={() => setPortfolio(null)} />}
     {bookingItem && <ConnectedBookingRequest key={bookingItem.targetId} item={bookingItem} attempts={bookingAttempts.current}
       onClose={() => setBookingItem(null)} onViewBookings={() => { setBookingItem(null); onViewBookings(); }} />}
+    {enquiryItem && onOpenEnquiry && <ConnectedEnquiryForm key={enquiryItem.targetId} item={enquiryItem}
+      onClose={() => setEnquiryItem(null)} onOpen={thread => { setEnquiryItem(null); onOpenEnquiry(thread); }} />}
   </div>;
 }

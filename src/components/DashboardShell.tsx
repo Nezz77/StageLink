@@ -87,10 +87,10 @@ export default function DashboardShell({ role, navItems, activeTab, onNavigate, 
     window.addEventListener('pointermove', move, { passive: true });
     return () => window.removeEventListener('pointermove', move);
   }, [hoverAvailable, hoverExpanded, setHoverExpanded]);
-  const unreadMessages = role === 'admin' ? 0 :
+  const backend = useBackendAccount();
+  const unreadMessages = role === 'admin' || backend.connected ? 0 :
     bookings.bookings.filter(record => visibleTo(record, role)).reduce((sum, record) => sum + unreadFor(bookings, record, role), 0) +
     dashboard.inquiries.filter(item => role === 'customer' || item.provider === role).reduce((sum, item) => sum + inquiryUnread(item, role), 0);
-  const backend = useBackendAccount();
   const profile = role === 'admin' ? null : dashboard.profiles[role];
   const identity = { ...identities[role], ...(profile ? { name: profile.name, initials: profile.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('') } : {}) };
   if ((role === 'artist' || role === 'renter') && dashboard.cases.some(item => item.owner === role && item.kind === 'verification' && item.status === 'approved')) identity.tag = 'Profile reviewed in demo';
@@ -153,7 +153,7 @@ export default function DashboardShell({ role, navItems, activeTab, onNavigate, 
           <div><button className="sl-topbar-label sl-topbar-home" onClick={onGoToLanding} aria-label="Go to landing page">WORKSPACE</button><span className="sl-topbar-divider">/</span><span>{navItems.find(item => item.id === activeTab)?.label ?? 'Discover'}</span></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <span className="sl-demo-indicator"><i /> {backend.connected ? 'Signed-in preview' : 'Demo workspace'}</span>
-            <DemoReset /><NotificationCenter />
+            {!backend.connected && <DemoReset />}<NotificationCenter />
             {onOpenChat && (
               <button
                 onClick={onOpenChat}

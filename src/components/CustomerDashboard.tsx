@@ -20,6 +20,7 @@ import ConnectedBookings from './ConnectedBookings';
 import ConnectedCustomerPaymentHistory from './ConnectedCustomerPaymentHistory';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 import { checkoutReturnOrder } from '../lib/connectedBookingPayments';
+import type { Enquiry } from '../lib/connectedEnquiries';
 
 type CustomerTab = 'home' | 'saved' | 'booking' | 'payments' | 'profile' | 'browse' | 'equipment' | 'support';
 type SpotlightListing = {
@@ -42,9 +43,10 @@ const navItems = [
   { id: 'support', label: 'Help & disputes', icon: LifeBuoy },
 ];
 
-export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPayments, onGoToLanding, roleControl, initialTab = 'home' }: {
+export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBooking, onOpenPayments, onGoToLanding, roleControl, initialTab = 'home' }: {
   roleControl?: ReactNode;
   onOpenChat?: () => void;
+  onOpenEnquiry?: (thread: Enquiry) => void;
   onOpenPayments?: () => void;
   onOpenBooking?: () => void;
   onGoToLanding?: () => void;
@@ -121,7 +123,7 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
       paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
     : connectedPaymentHistory ? <ConnectedCustomerPaymentHistory key={connectedPaymentHistory.id} onBookings={() => navigate('booking')} />
     : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView}
-      onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} />
+      onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} onOpenEnquiry={onOpenEnquiry} />
     : <div key={activeTab} className="animate-slide-up">
       {activeTab === 'home' && <>
         <DashboardIntro eyebrow="YOUR BACKSTAGE PASS" title="Good evening," emphasis={`${dashboard.profiles.customer.name.split(' ')[0]}.`} description="A little inspiration. A little planning. An unforgettable night." action={<button className="btn-ghost sl-action" onClick={onOpenBooking}><Icon.Calendar className="w-4 h-4" /> My bookings</button>} />
