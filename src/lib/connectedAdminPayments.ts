@@ -30,6 +30,19 @@ export type PaymentCheck = { gateway: keyof typeof gateways | null; localStatus:
 export type RecoveryRecord = { id: string; actorId: string; gateway: keyof typeof gateways; reason: string;
   previousStatus: PaymentRecord['status']; outcome: 'captured' | 'expired'; journalId: string | null; createdAt: string };
 
+export const payoutBlocks = {
+  held: 'An active hold blocks payout reservation.',
+  completion_unverified: 'Verify booking completion before reserving the payout.',
+  destination_unavailable: 'The provider needs an approved identity and payout destination.',
+  payment_review: 'The booking or payment evidence requires review.',
+  insufficient_balance: 'The available sandbox balance does not cover the payout.',
+} as const;
+export type PayoutOffer = Pick<PayoutRecord, 'grossMinor' | 'platformFeeMinor' | 'netMinor' | 'destinationRevision'>;
+export type PayoutHold = { bookingId: string; revision: number; held: boolean; reason: string; createdAt: string };
+export type PayoutPreparation = {
+  hold: PayoutHold | null; payout: PayoutRecord | null; offer: PayoutOffer | null; blockedBy: keyof typeof payoutBlocks | null;
+};
+
 const bad = () => new ApiError(0, 'INVALID_API_RESPONSE', 'StageLink returned unexpected payment records.');
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const amount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 2_147_483_647;
@@ -72,9 +85,57 @@ function booking(value: unknown): PaymentBooking {
     arbitrationPayout: payout(row.arbitrationPayout, row.bookingId, row.providerId, 'arbitrationId') };
 }
 
+function hold(value: unknown, expectedId: string): PayoutHold {
+  const { bookingId, revision, held, reason, createdAt } = apiObject(value);
+  if (bookingId !== expectedId || !amount(revision) || revision < 1 || typeof held !== 'boolean' ||
+    typeof reason !== 'string' || !reason.trim() || reason.length > 500 || !stamp(createdAt)) throw bad();
+  return { bookingId, revision, held, reason, createdAt };
+}
+
+function offer(value: unknown): PayoutOffer | null {
+  if (value === null) return null;
+  const { grossMinor, platformFeeMinor, netMinor, destinationRevision } = apiObject(value);
+  if (!amount(grossMinor) || grossMinor < 1 || !amount(platformFeeMinor) || !amount(netMinor) ||
+    grossMinor !== platformFeeMinor + netMinor || !amount(destinationRevision) || destinationRevision < 1) throw bad();
+  return { grossMinor, platformFeeMinor, netMinor, destinationRevision };
+}
+
 export function makeAdminPayments(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
   const reconciliation = (id: string) => 'admin/payment-orders/' + id + '/reconciliation';
   return {
+    async preparePayout(record: PaymentBooking, signal: AbortSignal): Promise<PayoutPreparation> {
+      if (!isId(record.bookingId) || !isId(record.providerId)) throw bad();
+      const row = apiObject(await request('admin/bookings/' + record.bookingId + '/payout-preparation', { signal }));
+      if (row.bookingId !== record.bookingId || row.currency !== 'LKR' ||
+        (row.blockedBy !== null && !known(payoutBlocks, row.blockedBy))) throw bad();
+      const currentHold = row.hold === null ? null : hold(row.hold, record.bookingId);
+      const currentPayout = payout(row.payout, record.bookingId, record.providerId);
+      const currentOffer = offer(row.offer);
+      if ([currentPayout, currentOffer, row.blockedBy].filter(Boolean).length !== 1 ||
+        (currentHold?.held && currentOffer) || (row.blockedBy === 'held' && !currentHold?.held)) throw bad();
+      return { hold: currentHold, payout: currentPayout, offer: currentOffer, blockedBy: row.blockedBy };
+    },
+    async setPayoutHold(bookingId: string, expectedRevision: number, held: boolean, reason: string, signal: AbortSignal) {
+      if (!isId(bookingId) || !amount(expectedRevision) || expectedRevision >= 2_147_483_647 ||
+        typeof held !== 'boolean' || !reason.trim() || reason.length > 500) throw bad();
+      const result = hold(await request('admin/bookings/' + bookingId + '/holds', {
+        method: 'POST', body: { expectedRevision, held, reason }, signal,
+      }), bookingId);
+      if (result.revision !== expectedRevision + 1 || result.held !== held || result.reason !== reason) throw bad();
+      return result;
+    },
+    async reservePayout(booking: PaymentBooking, reviewed: PayoutOffer, signal: AbortSignal) {
+      if (!isId(booking.bookingId) || !isId(booking.providerId) || !offer(reviewed)) throw bad();
+      const result = payout(await request('admin/payouts', {
+        method: 'POST', signal, body: {
+          bookingId: booking.bookingId, destinationRevision: reviewed.destinationRevision,
+          expectedGrossMinor: reviewed.grossMinor, expectedPlatformFeeMinor: reviewed.platformFeeMinor,
+        },
+      }), booking.bookingId, booking.providerId);
+      if (!result || result.destinationRevision !== reviewed.destinationRevision || result.grossMinor !== reviewed.grossMinor ||
+        result.platformFeeMinor !== reviewed.platformFeeMinor || result.netMinor !== reviewed.netMinor) throw bad();
+      return result;
+    },
     async list(cursor: string | undefined, signal: AbortSignal) {
       if (cursor !== undefined && !isId(cursor)) throw bad();
       const row = apiObject(await request('admin/payments', { query: { cursor }, signal }));
