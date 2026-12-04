@@ -9,8 +9,9 @@ export type InspectionPhoto = { id: string; filename: string; status: string; re
 type Request = (path: string, options?: ApiRequest) => Promise<unknown>;
 
 type PrivatePhotoPurpose = 'inspection' | 'evidence';
+type PrivateAttachmentPurpose = PrivatePhotoPurpose | 'support';
 
-function photo(value: unknown, purpose: PrivatePhotoPurpose): InspectionPhoto {
+function photo(value: unknown, purpose: PrivateAttachmentPurpose): InspectionPhoto {
   const row = apiObject(value);
   if (row.purpose !== purpose || !inspectionId(row.id) || typeof row.filename !== 'string' ||
       !row.filename || row.filename.length > 120 || typeof row.status !== 'string' || !states.includes(row.status) ||
@@ -19,7 +20,10 @@ function photo(value: unknown, purpose: PrivatePhotoPurpose): InspectionPhoto {
     ready: row.status === 'ready' && row.variants.includes('display') };
 }
 
-export function makeInspectionPhotos(request: Request, origin: string, download: typeof fetch = fetch, purpose: PrivatePhotoPurpose = 'inspection') {
+function makePrivateAttachments(request: Request, origin: string, download: typeof fetch, purpose: PrivateAttachmentPurpose) {
+  const support = purpose === 'support';
+  const types = support ? [...mimeTypes, 'application/pdf'] : mimeTypes;
+  const limit = support ? 5 * 1024 * 1024 : maxUpload;
   return {
     async list(signal: AbortSignal) {
       const row = apiObject(await request('me/assets', { signal }));
@@ -27,9 +31,10 @@ export function makeInspectionPhotos(request: Request, origin: string, download:
       return row.assets.filter(value => apiObject(value).purpose === purpose).map(value => photo(value, purpose));
     },
     async upload(file: File, signal: AbortSignal) {
-      if (!mimeTypes.includes(file.type) || file.size < 1 || file.size > maxUpload ||
+      if (!types.includes(file.type) || file.size < 1 || file.size > limit ||
           !/^[^\x00-\x1f\x7f/\\]{1,120}$/.test(file.name.trim())) {
-        throw new Error('Choose a JPG, PNG or WebP image up to 8 MB with a filename of at most 120 characters.');
+        throw new Error(support ? 'Choose a JPG, PNG, WebP or PDF file up to 5 MB with a filename of at most 120 characters.' :
+          'Choose a JPG, PNG or WebP image up to 8 MB with a filename of at most 120 characters.');
       }
       const binary = await file.arrayBuffer();
       const digest = await crypto.subtle.digest('SHA-256', binary);
@@ -43,7 +48,7 @@ export function makeInspectionPhotos(request: Request, origin: string, download:
       await request(path + 'finalize', { method: 'POST', signal });
       return saved.id;
     },
-    async image(id: string, signal: AbortSignal) {
+    async read(id: string, signal: AbortSignal) {
       if (!inspectionId(id)) throw inspectionError();
       const access = apiObject(await request('assets/' + id + '/access', { method: 'POST', body: { variant: 'display' }, signal }));
       if (typeof access.url !== 'string' || access.expiresIn !== 60 ||
@@ -54,9 +59,11 @@ export function makeInspectionPhotos(request: Request, origin: string, download:
       const response = await download(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store' });
       const maxBytes = 9 * 1024 * 1024;
-      if (!response.ok || response.headers.get('Content-Type') !== 'image/webp' || Number(response.headers.get('Content-Length')) > maxBytes) {
+      const allowedTypes = support ? ['image/webp', 'application/pdf'] : ['image/webp'];
+      if (!response.ok || !allowedTypes.includes(response.headers.get('Content-Type') ?? '') || Number(response.headers.get('Content-Length')) > maxBytes) {
         await response.body?.cancel().catch(() => undefined);
-        throw new ApiError(response.status, 'PHOTO_UNAVAILABLE', 'This photo is unavailable. Try loading it again.');
+        throw support ? new ApiError(response.status, 'SUPPORT_ATTACHMENT_UNAVAILABLE', 'This attachment is unavailable. Try loading it again.') :
+          new ApiError(response.status, 'PHOTO_UNAVAILABLE', 'This photo is unavailable. Try loading it again.');
       }
       const image = await response.blob();
       if (image.size < 1 || image.size > maxBytes) throw inspectionError();
@@ -65,6 +72,14 @@ export function makeInspectionPhotos(request: Request, origin: string, download:
   };
 }
 
+export function makeInspectionPhotos(request: Request, origin: string, download: typeof fetch = fetch, purpose: PrivatePhotoPurpose = 'inspection') {
+  const { list, upload, read } = makePrivateAttachments(request, origin, download, purpose);
+  return { list, upload, image: read };
+}
+
 export const inspectionPhotos = configuredSessionApi ? makeInspectionPhotos(configuredSessionApi.request, configuredSessionApi.origin) : null;
 export const evidencePhotos = configuredSessionApi
   ? makeInspectionPhotos(configuredSessionApi.request, configuredSessionApi.origin, fetch, 'evidence') : null;
+
+export const supportAttachments = configuredSessionApi
+  ? makePrivateAttachments(configuredSessionApi.request, configuredSessionApi.origin, fetch, 'support') : null;

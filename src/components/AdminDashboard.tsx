@@ -12,6 +12,7 @@ import ConnectedAdminAnalytics from './ConnectedAdminAnalytics';
 import ConnectedCompletionReviews from './ConnectedCompletionReviews';
 import ConnectedDepositClaimReview from './ConnectedDepositClaimReview';
 import AdminReviewDesk from './AdminReviewDesk';
+import ConnectedSupport from './ConnectedSupport';
 import ProviderProfileReview from './ProviderProfileReview';
 import SystemControls from './SystemControls';
 import ConnectedSystemControls from './ConnectedSystemControls';
@@ -40,16 +41,20 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
       { id: 'payout-destinations', icon: CreditCard, label: 'Payout destinations' },
     ] : []),
     { id: 'disputes', icon: TriangleAlert, label: 'Disputes', count: account?.activeRole === 'admin' ? undefined : pending('disputes') },
-    { id: 'ai-engine', icon: BrainCircuit, label: 'AI Engine' }, { id: 'system', icon: Cpu, label: 'System' }, { id: 'support', icon: MessageCircle, label: 'Support', count: pending('support') },
+    { id: 'ai-engine', icon: BrainCircuit, label: 'AI Engine' }, { id: 'system', icon: Cpu, label: 'System' },
+    { id: 'support', icon: MessageCircle, label: 'Support', count: account?.activeRole === 'admin' ? undefined : pending('support') },
   ];
-  return <DashboardShell controls={roleControl} role="admin" navItems={nav} activeTab={activeTab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())}>
+  return <DashboardShell controls={roleControl} role="admin" navItems={nav} activeTab={activeTab} onNavigate={navigate}
+    connectedContent={activeTab === 'support' && account?.activeRole === 'admin'} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())}>
     {activeTab === 'payments' && (account?.activeRole === 'admin'
       ? <ConnectedAdminPayments key={`${account.id}:${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />
       : <AdminPayments key={`${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />)}
     {activeTab === 'analytics' && (account?.activeRole === 'admin'
       ? <ConnectedAdminAnalytics key={account.id} onNavigate={navigate} />
       : <AdminAnalytics onNavigate={navigate} onPayment={openPayment} />)}
-    {(activeTab === 'verification' || activeTab === 'support') && <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />}
+    {activeTab === 'verification' && <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />}
+    {activeTab === 'support' && (account?.activeRole === 'admin' ? <ConnectedSupport key={account.id} account={account} /> :
+      <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />)}
     {activeTab === 'disputes' && (account?.activeRole === 'admin'
       ? <ConnectedAdminDisputes key={account.id} onPayment={openPayment} />
       : <AdminReviewDesk kind="disputes" onPayment={openPayment} />)}

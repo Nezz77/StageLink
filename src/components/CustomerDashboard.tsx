@@ -7,6 +7,7 @@ import { money } from '../lib/booking';
 import { serviceIdFor } from '../lib/catalog';
 import { useBooking } from '../lib/BookingContext';
 import CasePortal from './CasePortal';
+import ConnectedSupport from './ConnectedSupport';
 import RentEquipmentPage from './RentEquipmentPage';
 import { Icon } from './Icons';
 import { useDashboard } from '../lib/DashboardContext';
@@ -116,12 +117,14 @@ export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBoo
 
   const connectedBooking = backend.connected && activeTab === 'booking' && backend.account;
   const connectedPaymentHistory = backend.connected && activeTab === 'payments' && backend.account;
-  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking || connectedPaymentHistory));
+  const connectedSupport = backend.connected && activeTab === 'support' && backend.account;
+  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking || connectedPaymentHistory || connectedSupport));
   return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedContent}
     onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
     {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')}
       paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
     : connectedPaymentHistory ? <ConnectedCustomerPaymentHistory key={connectedPaymentHistory.id} onBookings={() => navigate('booking')} />
+    : connectedSupport ? <ConnectedSupport key={connectedSupport.id} account={connectedSupport} onBookings={() => navigate('booking')} />
     : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView}
       onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} onOpenEnquiry={onOpenEnquiry} />
     : <div key={activeTab} className="animate-slide-up">
