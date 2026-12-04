@@ -3,6 +3,8 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { motion, AnimatePresence, useScroll, useTransform, useMotionValueEvent } from 'motion/react';
 import ArtistCollectionCard from './ArtistCollectionCard';
 import BrowseArtistsPage from './BrowseArtistsPage';
+import ConnectedPublicCatalog from './ConnectedPublicCatalog';
+import type { CatalogItem, CatalogKind } from '../lib/connectedMarketplace';
 import RentEquipmentPage from './RentEquipmentPage';
 import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
 import { Icon, Stars } from './Icons';
@@ -48,12 +50,13 @@ const stats = [
   { label: 'Avg. Response Time', value: '< 2 hrs' },
 ];
 
-export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, onReturnToDashboard }: {
+export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, onReturnToDashboard, onPublicBooking }: {
   onAuth: (type: 'login' | 'register_customer' | 'register_artist' | 'register_renter') => void;
   isDark: boolean;
   onThemeChange: (isDark: boolean, event: ReactMouseEvent<HTMLButtonElement>) => void;
   isSplashLogoTransition: boolean;
   onReturnToDashboard?: () => void;
+  onPublicBooking?: (item: CatalogItem) => void;
 }) {
   const [activeTab, setActiveTab] = useState<'home' | 'browse' | 'rent' | 'detail'>('home');
   const [selectedListing, setSelectedListing] = useState<CollectionListing | null>(null);
@@ -105,6 +108,11 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
   const textY = useTransform(scrollY, [0, 140], [24, 0]);
   const videoOpacity = useTransform(scrollY, [140, 720], [1, 0]);
   const filters = ['All', 'Vocalist', 'Band', 'DJ', 'Dancer', 'Classical'];
+
+  const browsePublished = (kind: CatalogKind) => {
+    setActiveTab(kind === 'gig' ? 'browse' : 'rent');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
 
   const openCollection = (listing: CollectionListing) => {
     setSelectedListing(listing);
@@ -247,12 +255,16 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                     Connect world-class performing artists with audiences that deserve them &#8212; rent premium event equipment, and create unforgettable live experiences.
                   </p>
                   <div className="flex justify-center mb-12">
-                    <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES} />
+                    {onPublicBooking ? <div className="flex flex-wrap justify-center gap-3">
+                      <button type="button" className="btn-primary" onClick={() => browsePublished('gig')}>Explore artists</button>
+                      <button type="button" className="btn-ghost" onClick={() => browsePublished('rental')}>Explore rentals</button>
+                    </div> : <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES} />}
                   </div>
                 </motion.div>
               </div>
             </div>
 
+            {onPublicBooking ? <ConnectedPublicCatalog view="home" onBrowse={browsePublished} onRequest={onPublicBooking} /> : <>
             {/* Stats */}
             <section style={{ borderTop: '1px solid var(--color-border)', background: 'var(--color-surface)' }} className="py-8 px-6 relative z-10">
               <div className="max-w-5xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-8">
@@ -328,7 +340,8 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
             </section>
 
 
-            <PricingShowcase onBrowse={() => { setActiveTab('browse'); window.scrollTo({ top: 0, behavior: 'instant' }); }} />
+            <PricingShowcase onBrowse={() => browsePublished('gig')} />
+            </>}
 
             {/* CTA Banner */}
             <section className="py-16 px-6 relative z-10 bg-[#07090f]">
@@ -337,7 +350,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                   <div style={{ position: 'absolute', top: '-40px', right: '-40px', width: 160, height: 160, borderRadius: '50%', background: 'rgba(124,58,237,0.1)', filter: 'blur(30px)' }} />
                   <img src="/stagelink-logo.png" alt="StageLink" className="w-32 h-auto object-contain mx-auto mb-4" />
                   <h2 className="font-display text-3xl font-bold text-white mb-3">Are You a Performer or Equipment Supplier?</h2>
-                  <p className="text-slate-400 mb-8 max-w-lg mx-auto">Join thousands of artists and renters earning on StageLink. Set your own rates, manage bookings, and grow your brand.</p>
+                  <p className="text-slate-400 mb-8 max-w-lg mx-auto">List your services, set your own rates and manage bookings on StageLink.</p>
                   <div className="flex flex-col sm:flex-row gap-3 justify-center">
                     <button className="btn-primary flex items-center gap-2 justify-center" onClick={() => onAuth('register_artist')}>
                       <Icon.Mic className="w-4 h-4" />
@@ -371,11 +384,13 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
         )}
 
         {activeTab === 'browse' && (
-          <BrowseArtistsPage key="browse" onOpenCollection={openCollection} />
+          onPublicBooking ? <ConnectedPublicCatalog key="public-gig" view="gig" onBrowse={browsePublished} onRequest={onPublicBooking} /> :
+            <BrowseArtistsPage key="browse" onOpenCollection={openCollection} />
         )}
 
         {activeTab === 'rent' && (
-          <RentEquipmentPage key="rent" onOpenCollection={openCollection} />
+          onPublicBooking ? <ConnectedPublicCatalog key="public-rental" view="rental" onBrowse={browsePublished} onRequest={onPublicBooking} /> :
+            <RentEquipmentPage key="rent" onOpenCollection={openCollection} />
         )}
 
         {activeTab === 'detail' && selectedListing && (
