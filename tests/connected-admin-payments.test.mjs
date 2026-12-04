@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { makeAdminPayments } from '../src/lib/connectedAdminPayments.ts';
+import { makeAdminPayments, makeProviderEarnings } from '../src/lib/connectedAdminPayments.ts';
 
 const bookingId = 'ea17c762-4257-4a3b-a979-102e7ead7002';
 const providerId = 'fe21063b-2a88-4c97-b4c9-0f7101835415';
@@ -51,4 +51,21 @@ test('reconciliation preserves unavailable provider evidence and binds audit his
   assert.equal((await api.history(orderId, signal))[0].journalId, payoutId);
   historyOrderId = providerId;
   await assert.rejects(api.history(orderId, signal), { code: 'INVALID_API_RESPONSE' });
+});
+
+test('provider earnings read only the signed-in endpoint and preserve settlement states', async () => {
+  const { providerId: _provider, ...earnings } = record;
+  let entry = { ...earnings, payout: { ...payout, manualSandboxPayoutStatus: 'reversed' } };
+  const list = makeProviderEarnings(async (path, options) => {
+    assert.equal(path, 'me/earnings');
+    assert.deepEqual(options, { query: { cursor: undefined }, signal });
+    return { items: [entry], nextCursor: null };
+  });
+
+  const result = await list(providerId, undefined, signal);
+  assert.equal(result.items[0].payout.manualSandboxPayoutStatus, 'reversed');
+  assert.equal(result.items[0].payout.netMinor, 570000);
+
+  entry = { ...entry, payout: { ...payout, providerId: orderId } };
+  await assert.rejects(list(providerId, undefined, signal), { code: 'INVALID_API_RESPONSE' });
 });
