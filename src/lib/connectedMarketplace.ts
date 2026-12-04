@@ -7,6 +7,7 @@ export type SavedKind = CatalogKind | 'artist';
 export type Target = { kind: SavedKind; targetId: string };
 export type CatalogItem = { kind: CatalogKind; targetId: string; title: string; provider: string; city: string;
   priceMinor: number; rental: RentalSelection | null; ownerId?: string };
+export type PublicCatalogFeed = { gigs: CatalogItem[]; rentals: CatalogItem[]; totals: { gigs: number; rentals: number } };
 export type SavedItem = Target & { title: string | null; available: boolean };
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -47,6 +48,17 @@ export function createMarketplaceApi(
 ) {
   const catalog = createApiTransport(origin, send, 'same-origin');
   return {
+    async feed(signal: AbortSignal): Promise<PublicCatalogFeed> {
+      const { gigs, rentals, totals } = apiObject(await catalog.request('public/feed', { signal }));
+      const { gigs: gigCount, rentals: rentalCount } = apiObject(totals);
+      if (!Array.isArray(gigs) || gigs.length > 6 || !Array.isArray(rentals) || rentals.length > 6 ||
+        typeof gigCount !== 'number' || !Number.isSafeInteger(gigCount) || gigCount < gigs.length ||
+        typeof rentalCount !== 'number' || !Number.isSafeInteger(rentalCount) || rentalCount < rentals.length) throw invalid();
+      const artists = gigs.map(item => catalogItem('gig', item));
+      const equipment = rentals.map(item => catalogItem('rental', item));
+      if ([artists, equipment].some(items => new Set(items.map(item => item.targetId)).size !== items.length)) throw invalid();
+      return { gigs: artists, rentals: equipment, totals: { gigs: gigCount, rentals: rentalCount } };
+    },
     async browse(kind: CatalogKind, q: string, cursor: string | undefined, signal: AbortSignal) {
       const value = await catalog.request(kind === 'gig' ? 'listings' : 'rentals', {
         query: { q: q || undefined, cursor }, signal,
