@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useBackendAccount } from '../lib/BackendAccountContext';
+import { useBookingMessageUpdates } from '../lib/useBookingMessageUpdates';
 import { ApiError } from '../lib/apiTransport';
 import { connectedBookings, type BookingSummary } from '../lib/connectedBookings';
 import { connectedBookingConversation, parseQuotePrice, quoteAmounts, type ChatMessage, type Quote, type QuoteLine } from '../lib/connectedBookingConversation';
@@ -158,6 +159,9 @@ export default function ConnectedBookingConversation({ booking, onUpdate, onPaym
     return () => { window.clearInterval(timer); operation.current?.controller.abort(); operation.current = null; };
   }, [read]);
 
+  const participant = account && (account.id === booking.customerId || account.id === booking.providerId) ? account : undefined;
+  const live = useBookingMessageUpdates(booking.id, participant?.id, participant?.activeRole, () => void read(true));
+
   async function run(work: (signal: AbortSignal) => Promise<void>) {
     if (operation.current && !operation.current.background) return;
     operation.current?.controller.abort();
@@ -261,7 +265,10 @@ export default function ConnectedBookingConversation({ booking, onUpdate, onPaym
 
   return <section aria-labelledby={heading} className="sl-booking-payments sl-conversation">
     <div className="sl-payment-heading">
-      <h3 id={heading}>Booking conversation</h3>
+      <div>
+        <h3 id={heading}>Booking conversation</h3>
+        <p className="sl-conversation-meta">{live ? 'Live messages' : 'Checking for new messages periodically'}</p>
+      </div>
       <button type="button" className="btn-ghost" disabled={busy} onClick={() => void read()}>Refresh conversation</button>
     </div>
     {busy && revision === null && <p role="status">Loading conversation…</p>}
