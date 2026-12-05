@@ -2,21 +2,18 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { configuredSessionApi, type AccountRole } from './apiSession';
 
-function confirmedJoin(response: unknown, bookingId: string) {
-  if (!response || typeof response !== 'object' || !('ok' in response) || response.ok !== true || !('data' in response)) return false;
-  const data = response.data;
-  return Boolean(data && typeof data === 'object' && 'bookingId' in data && data.bookingId === bookingId);
+const conversations = {
+  booking: { id: 'bookingId', join: 'chat:join', changed: 'chat:changed' },
+  support: { id: 'caseId', join: 'support:join', changed: 'support:changed' },
+} as const;
+
+function identifies(value: unknown, field: string, id: string): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && (value as Record<string, unknown>)[field] === id);
 }
 
-function messageChanged(response: unknown, bookingId: string) {
-  return Boolean(response && typeof response === 'object' &&
-    'kind' in response && response.kind === 'message' &&
-    'bookingId' in response && response.bookingId === bookingId &&
-    'messageId' in response && typeof response.messageId === 'string' && /^[1-9]\d{0,18}$/.test(response.messageId));
-}
-
-export function useBookingMessageUpdates(
-  bookingId: string,
+export function useConversationUpdates(
+  kind: keyof typeof conversations,
+  id: string,
   actorId: string | undefined,
   role: AccountRole | undefined,
   onChange: () => void,
@@ -27,6 +24,7 @@ export function useBookingMessageUpdates(
   useEffect(() => {
     const session = configuredSessionApi;
     if (!session || !actorId || !role) return;
+    const topic = conversations[kind];
     let stopped = false;
     let socket: Socket | null = null;
     let connectedWith: string | null = null;
@@ -67,16 +65,20 @@ export function useBookingMessageUpdates(
       socket = client;
       client.on('connect', () => {
         const connectionId = client.id;
-        void client.timeout(5_000).emitWithAck('chat:join', { bookingId }).then((reply: unknown) => {
-          if (stopped || client.id !== connectionId || !confirmedJoin(reply, bookingId)) return;
+        void client.timeout(5_000).emitWithAck(topic.join, { [topic.id]: id }).then((reply: unknown) => {
+          if (stopped || client.id !== connectionId || !reply || typeof reply !== 'object' ||
+            !('ok' in reply) || reply.ok !== true || !('data' in reply) || !identifies(reply.data, topic.id, id)) return;
           setLive(true);
           scheduleCatchUp();
         }).catch(() => { /* The periodic authenticated refresh remains available. */ });
       });
       client.on('disconnect', () => { if (!stopped) setLive(false); });
       client.on('connect_error', () => { if (!stopped) setLive(false); });
-      client.on('chat:changed', (change: unknown) => {
-        if (messageChanged(change, bookingId)) scheduleCatchUp();
+      client.on(topic.changed, (change: unknown) => {
+        if (!identifies(change, topic.id, id)) return;
+        if (kind === 'booking' && (change.kind !== 'message' || typeof change.messageId !== 'string' ||
+          !/^[1-9]\d{0,18}$/.test(change.messageId))) return;
+        scheduleCatchUp();
       });
       sync();
     }).catch(() => { /* Keep the conversation available through HTTP if the client chunk fails. */ });
@@ -89,7 +91,7 @@ export function useBookingMessageUpdates(
       socket?.disconnect();
       if (socket) socket.auth = {};
     };
-  }, [actorId, bookingId, role]);
+  }, [actorId, id, kind, role]);
 
   return live;
 }

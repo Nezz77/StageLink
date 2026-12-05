@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ApiError } from '../lib/apiTransport';
 import { connectedBookings, type BookingSummary } from '../lib/connectedBookings';
 import { connectedSupport, type SupportCase, type SupportEntry, type SupportStatus } from '../lib/connectedSupport';
 import type { ApiAccount } from '../lib/apiSession';
+import { useConversationUpdates } from '../lib/useConversationUpdates';
 import { Badge, Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 import PrivateCaseAttachments, { PrivateCaseAttachment } from './PrivateCaseAttachments';
 
@@ -120,41 +121,88 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const read = useRef<AbortController | null>(null);
+  const read = useRef<{ controller: AbortController; background: boolean } | null>(null);
   const write = useRef<AbortController | null>(null);
+  const pendingRefresh = useRef(false);
   const attempt = useRef<{ key: string; signature: string } | null>(null);
   const staff = Boolean(item.staff);
-  const staffRevision = staff ? item.revision : 0;
   const guard = useDraftGuard(Boolean(drafts.reply.trim() || drafts.note.trim() || reason.trim()),
     'Send the update before leaving, or discard the unsent text.');
 
-  async function load(before?: string) {
-    if (!supportApi || read.current || write.current) return;
+  function refreshLatest() {
+    if (read.current || write.current) {
+      pendingRefresh.current = true;
+      return;
+    }
+    void load(undefined, true);
+  }
+
+  function catchUp() {
+    if (!pendingRefresh.current) return;
+    pendingRefresh.current = false;
+    refreshLatest();
+  }
+
+  async function load(before?: string, background = false) {
+    if (!supportApi || write.current || (read.current && (background || !read.current.background))) return;
+    read.current?.controller.abort();
     const controller = new AbortController();
-    read.current = controller;
-    setLoading(true);
-    setError('');
+    read.current = { controller, background };
+    if (!background) {
+      setLoading(true);
+      setError('');
+    }
     try {
-      const response = await supportApi.history(item.id, staff, before, controller.signal);
-      const latest = !staff && !before ? await supportApi.detail(item.id, controller.signal) : null;
-      if (!controller.signal.aborted) {
-        if (latest) onUpdate(latest);
-        setPage(previous => ({ items: unique([...(before ? previous?.items ?? [] : []), ...response.items]), nextCursor: response.nextCursor }));
-      }
+      const { signal } = controller;
+      const [response, latest] = await Promise.all([
+        supportApi.history(item.id, staff, before, signal),
+        before ? Promise.resolve(null) : supportApi.detail(item.id, signal, staff),
+      ]);
+      if (signal.aborted) return;
+      if (latest) onUpdate(latest);
+      setPage(previous => {
+        if (before) {
+          return { items: unique([...(previous?.items ?? []), ...response.items]), nextCursor: response.nextCursor };
+        }
+        if (background && previous && response.items.some(entry => previous.items.some(old => old.id === entry.id))) {
+          return { items: unique([...response.items, ...previous.items]), nextCursor: previous.nextCursor };
+        }
+        return response;
+      });
     } catch (issue) {
-      if (!controller.signal.aborted) setError(failure(issue));
+      if (!controller.signal.aborted && !background) setError(failure(issue));
     } finally {
-      if (read.current === controller) read.current = null;
-      if (!controller.signal.aborted) setLoading(false);
+      if (read.current?.controller === controller) {
+        read.current = null;
+        setLoading(false);
+        catchUp();
+      }
     }
   }
+
+  const refreshWhileVisible = useEffectEvent(() => {
+    if (document.visibilityState === 'visible') refreshLatest();
+  });
   useEffect(() => {
     void load();
-    return () => { read.current?.abort(); read.current = null; write.current?.abort(); };
-  }, [item.id, staff, staffRevision]);
+    const poll = window.setInterval(refreshWhileVisible, 15_000);
+    document.addEventListener('visibilitychange', refreshWhileVisible);
+    return () => {
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', refreshWhileVisible);
+      pendingRefresh.current = false;
+      read.current?.controller.abort();
+      read.current = null;
+      write.current?.abort();
+    };
+  }, [item.id, staff]);
+
+  const live = useConversationUpdates('support', item.id, account.id, account.activeRole, refreshLatest);
 
   async function run(work: (signal: AbortSignal) => Promise<void>) {
-    if (read.current || write.current || !account.emailVerified) return;
+    if ((read.current && !read.current.background) || write.current || !account.emailVerified) return;
+    read.current?.controller.abort();
+    read.current = null;
     const controller = new AbortController();
     write.current = controller;
     setBusy(true);
@@ -166,7 +214,10 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
       if (!controller.signal.aborted) setError(failure(issue));
     } finally {
       write.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        catchUp();
+      }
     }
   }
 
@@ -198,6 +249,7 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
       if (!signal.aborted) {
         onUpdate(updated);
         setReason('');
+        refreshLatest();
         setNotice(operation === 'status' ? 'Case ' + statusLabel[updated.status].toLowerCase() + '.' : 'Case assignment updated.');
       }
     });
@@ -213,6 +265,7 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
     </div>}
     <div className="mg-rule" />
     <h3>{staff ? 'Case history' : 'Conversation & updates'}</h3>
+    <p className="mg-muted">{live ? 'Live case updates' : 'Checking for case updates periodically'}</p>
     {loading && <p role="status">Loading case history…</p>}
     {page?.nextCursor && <button type="button" className="btn-ghost" disabled={busy || loading} onClick={() => void load(page.nextCursor!)}>Load earlier updates</button>}
     <div className="mg-case-thread" role="log" aria-label="Support case history" aria-live="polite">
@@ -294,9 +347,9 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
   }, [account.id, filter, staff]);
 
   function update(item: SupportCase) {
-    setSelected(item);
+    setSelected(previous => previous?.id === item.id && previous.revision <= item.revision ? item : previous);
     setPage(previous => previous && { ...previous, items: previous.items.flatMap(old =>
-      old.id !== item.id ? [old] : !filter || item.status === filter ? [item] : []),
+      old.id !== item.id || old.revision > item.revision ? [old] : !filter || item.status === filter ? [item] : []),
     });
   }
   const rows = [...(page?.items ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
