@@ -6,6 +6,7 @@ import { paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment 
 import { Badge, Empty } from './DashboardUI';
 import ConnectedBookingPayments from './ConnectedBookingPayments';
 import ConnectedBookingDocuments from './ConnectedBookingDocuments';
+import ConnectedBookingDispute from './ConnectedBookingDispute';
 import ConnectedProviderDecision from './ConnectedProviderDecision';
 import ConnectedBookingConversation from './ConnectedBookingConversation';
 import ConnectedBookingLifecycle from './ConnectedBookingLifecycle';
@@ -111,6 +112,7 @@ function JourneyDrawer({ booking, provider, onClose, onUpdate }: {
         <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} completionReportedAt={journey.reportedAt} />
       </div>}
       {!provider && journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
+      {journey?.agreed && <ConnectedBookingDispute key={booking.id} booking={booking} journey={journey} onRefresh={refreshJourney} />}
     </div>
   </dialog>;
 }
