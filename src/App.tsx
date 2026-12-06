@@ -1,4 +1,6 @@
 import AccountEmailSettings from './components/AccountEmailSettings';
+import ConnectedBookingRequest from './components/ConnectedBookingRequest';
+import type { CatalogItem } from './lib/connectedMarketplace';
 import { useBackendAccount } from './lib/BackendAccountContext';
 import ConnectedSystemNotices from './components/ConnectedSystemNotices';
 import type { AccountRole } from './lib/apiSession';
@@ -25,7 +27,7 @@ import ConfirmDialog from './components/ConfirmDialog';
 import { AppearanceProvider } from './lib/AppearanceContext';
 
 type Role = 'visitor' | 'customer' | 'artist' | 'renter' | 'admin';
-type View = 'main' | 'booking' | 'landing' | 'workspace';
+type View = 'main' | 'booking' | 'landing' | 'workspace' | 'customer-bookings';
 type AuthType = 'login' | 'register_customer' | 'register_artist' | 'register_renter';
 type ViewTransition = { finished: Promise<void> };
 type DocumentWithViewTransition = Document & {
@@ -108,6 +110,8 @@ export default function App() {
     window.addEventListener('stagelink:open-update', openUpdate);
     return () => window.removeEventListener('stagelink:open-update', openUpdate);
   }, [role]);
+  const [publicBooking, setPublicBooking] = useState<CatalogItem | null>(null);
+  const publicBookingAttempts = useRef(new Map<string, string>());
   const [pendingMarket, setPendingMarket] = useState<MarketIntent | null>(null);
   const [customerPrompt, setCustomerPrompt] = useState(false);
   const marketBook = useCallback((serviceId: string, packageChoice: PackageChoice) => { setWorkspace(previous => ({ section: 'bookings', serviceId, packageChoice, key: previous.key + 1 })); setView('workspace'); }, []);
@@ -180,10 +184,16 @@ export default function App() {
   useEffect(() => {
     if (!backend.connected) return;
     setSession(value => value + 1); setView('main'); setAdminTarget(undefined); setCustomerPrompt(false); setShowEmailSettings(false);
-    if (backend.account) setAuthMode(null); else setPendingMarket(null);
+    publicBookingAttempts.current.clear();
+    if (backend.account) setAuthMode(null);
+    else { setPendingMarket(null); setPublicBooking(null); }
   }, [backend.connected, backend.account?.id]);
   const control = (inline = false) => <RoleSwitcher currentRole={role} onSwitch={handleRoleSwitch} inline={inline} onSignIn={() => { setView('landing'); setAuthMode('login'); }} onEmailSettings={() => setShowEmailSettings(true)} />;
   const canSwitchCustomer = !backend.connected || backend.account?.roles.includes('customer');
+  const requestPublicBooking = (item: CatalogItem) => {
+    setPublicBooking(item);
+    if (!backend.account) setAuthMode('login');
+  };
 
   return (
     <AppearanceProvider isDark={isDark} onThemeChange={handleThemeChange}>
@@ -192,6 +202,15 @@ export default function App() {
       <MarketplaceBridge actor={role} pending={pendingMarket} onDone={marketDone} onBook={marketBook} onChat={marketChat} onNeedCustomer={intent => { setPendingMarket(intent); if (role === 'visitor') setAuthMode('login'); else setCustomerPrompt(true); }} />
       {customerPrompt && <ConfirmDialog title={backend.connected ? canSwitchCustomer ? 'Switch to your customer role?' : 'Customer access required' : 'Continue as the demo customer?'} confirm={canSwitchCustomer ? backend.connected ? 'Switch to customer' : 'Use customer demo' : 'Close'} onClose={() => { setCustomerPrompt(false); setPendingMarket(null); }} onConfirm={() => { setCustomerPrompt(false); if (canSwitchCustomer) handleRoleSwitch('customer'); else setPendingMarket(null); }}>{canSwitchCustomer ? 'Bookings and enquiries use your customer role.' : 'This account does not include customer access. Sign in with an account that has customer membership to book.'}</ConfirmDialog>}
       {backend.error && <div className="sl-account-error" role="alert"><span>{backend.error}</span><button type="button" onClick={backend.retry} disabled={backend.busy || backend.checking}>Try again</button><button type="button" aria-label="Dismiss account notice" onClick={backend.dismiss}>×</button></div>}
+      {publicBooking && backend.account && !authMode && (role === 'customer' ?
+        <ConnectedBookingRequest key={publicBooking.targetId} item={publicBooking} attempts={publicBookingAttempts.current}
+          onClose={() => setPublicBooking(null)}
+          onViewBookings={() => { setPublicBooking(null); setView('customer-bookings'); }} /> :
+        <ConfirmDialog title={canSwitchCustomer ? 'Switch to your customer role?' : 'Customer access required'}
+          confirm={canSwitchCustomer ? 'Switch to customer' : 'Close'} onClose={() => setPublicBooking(null)}
+          onConfirm={() => { if (canSwitchCustomer) handleRoleSwitch('customer'); else setPublicBooking(null); }}>
+          {canSwitchCustomer ? 'Use your customer role to request this booking.' : 'Sign in with a customer account to request this booking.'}
+        </ConfirmDialog>)}
       {showEmailSettings && backend.account && <AccountEmailSettings email={backend.account.email} onClose={() => setShowEmailSettings(false)} />}
       <LayoutGroup id="stagelink-brand">
         <AnimatePresence>
@@ -210,6 +229,7 @@ export default function App() {
               <>
                 <LandingPage
                   onAuth={setAuthMode}
+                  onPublicBooking={backend.connected ? requestPublicBooking : undefined}
                   isDark={isDark}
                   onThemeChange={handleThemeChange}
                   isSplashLogoTransition={isSplashLogoTransition}
@@ -218,13 +238,14 @@ export default function App() {
                 {authMode && (
                   <AuthModal
                     initialMode={authMode}
-                    onClose={() => { setAuthMode(null); setPendingMarket(null); }}
+                    onClose={() => { setAuthMode(null); setPendingMarket(null); setPublicBooking(null); }}
                     onSuccess={handleLogin}
                   />
                 )}
               </>
             ) : role === 'customer' ? (
-              <CustomerDashboard roleControl={control(true)} onOpenBooking={() => openWorkspace('bookings')} onOpenPayments={() => openWorkspace('payments')} onOpenChat={() => openWorkspace('chat')} onGoToLanding={() => setView('landing')} />
+              <CustomerDashboard key={view} initialTab={view === 'customer-bookings' ? 'booking' : 'home'}
+                roleControl={control(true)} onOpenBooking={() => openWorkspace('bookings')} onOpenPayments={() => openWorkspace('payments')} onOpenChat={() => openWorkspace('chat')} onGoToLanding={() => setView('landing')} />
             ) : role === 'artist' ? (
               <ArtistDashboard roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
             ) : role === 'renter' ? (

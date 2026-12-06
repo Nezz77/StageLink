@@ -15,11 +15,38 @@ const tabs: { id: Filter; label: string }[] = [
 const price = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
 const failure = (issue: unknown) => issue instanceof ApiError ? issue.message : 'StageLink could not complete the request. Try again.';
 
-function CatalogResults({ kind, query, saved, pending, toggle, requestBooking, viewPortfolio }: {
-  kind: CatalogKind; query: string; saved: Map<string, SavedItem> | null; pending: ReadonlySet<string>; toggle: (item: Target) => void;
+type CatalogActions = {
   requestBooking: (item: CatalogItem) => void;
   viewPortfolio: (ownerId: string, name: string) => void;
-}) {
+  save?: { items: Map<string, SavedItem> | null; pending: ReadonlySet<string>; toggle: (item: Target) => void };
+};
+
+export function CatalogCards({ items, requestBooking, viewPortfolio, save, heading: Heading = 'h2' }: CatalogActions & { items: CatalogItem[]; heading?: 'h2' | 'h3' }) {
+  return <div className="m4-saved-grid">{items.map(item => {
+    const key = targetKey(item);
+    const selected = save?.items?.has(key) ?? false;
+    const Glyph = item.kind === 'gig' ? Music : Package;
+    const owner = item.ownerId;
+    return <article className="pw-panel pw-review m4-saved-card" key={key}>
+      <Glyph aria-hidden="true" />
+      <Heading>{item.title}</Heading>
+      <p>{item.provider}{item.city ? ' · ' + item.city : ''}</p>
+      <strong>{price.format(item.priceMinor / 100)}{item.kind === 'rental' ? ' / day' : ' base price'}</strong>
+      <div className="pw-actions">
+        {owner && <button type="button" className="btn-ghost"
+          onClick={() => viewPortfolio(owner, item.provider)}>Artist portfolio</button>}
+        <button type="button" className="btn-primary" aria-label={'Request booking · ' + item.title}
+          onClick={() => requestBooking(item)}>Request booking</button>
+        {save && <button type="button" className="btn-ghost" aria-label={(selected ? 'Remove ' : 'Save ') + item.title}
+          disabled={!save.items || save.pending.has(key)} aria-pressed={selected} onClick={() => save.toggle(item)}>
+          <Heart className="w-4 h-4" aria-hidden="true" /> {save.pending.has(key) ? 'Saving…' : selected ? 'Saved' : 'Save'}
+        </button>}
+      </div>
+    </article>;
+  })}</div>;
+}
+
+export function CatalogResults({ kind, query, ...actions }: CatalogActions & { kind: CatalogKind; query: string }) {
   const [results, setResults] = useState<{ items: CatalogItem[]; cursor: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -52,32 +79,11 @@ function CatalogResults({ kind, query, saved, pending, toggle, requestBooking, v
       active.current = null;
     };
   }, [kind, query]);
-  const Glyph = kind === 'gig' ? Music : Package;
   return <>
     {error && <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => void load(results?.cursor ?? undefined)}>Try again</button></p>}
     {loading && <p className="mg-muted" role="status">Loading listings…</p>}
     {results && !results.items.length && <Empty title="No listings found.">{query ? 'Try a different search.' : 'Published listings will appear here.'}</Empty>}
-    <div className="m4-saved-grid">
-      {results?.items.map(item => {
-        const key = targetKey(item);
-        const selected = saved?.has(key) ?? false;
-        return <article className="pw-panel pw-review m4-saved-card" key={key}>
-          <Glyph aria-hidden="true" />
-          <h2>{item.title}</h2>
-          <p>{item.provider}{item.city ? ' · ' + item.city : ''}</p>
-          <strong>{price.format(item.priceMinor / 100)}{kind === 'rental' ? ' / day' : ' base price'}</strong>
-          <div className="pw-actions">
-            {item.ownerId && <button type="button" className="btn-ghost" onClick={() => item.ownerId && viewPortfolio(item.ownerId, item.provider)}>Artist portfolio</button>}
-            <button type="button" className="btn-primary" aria-label={'Request booking · ' + item.title}
-              onClick={() => requestBooking(item)}>Request booking</button>
-            <button type="button" className="btn-ghost" aria-label={(selected ? 'Remove ' : 'Save ') + item.title}
-              disabled={!saved || pending.has(key)} aria-pressed={selected} onClick={() => toggle(item)}>
-              <Heart className="w-4 h-4" aria-hidden="true" /> {pending.has(key) ? 'Saving…' : selected ? 'Saved' : 'Save'}
-            </button>
-          </div>
-        </article>;
-      })}
-    </div>
+    {results && <CatalogCards items={results.items} {...actions} />}
     {!error && results?.cursor && <button type="button" className="btn-ghost" disabled={loading} onClick={() => void load(results.cursor!)}>Load more</button>}
   </>;
 }
@@ -184,8 +190,9 @@ export default function ConnectedMarketplace({ view, onBrowse, onViewBookings }:
         <SearchField label="Search listings" value={catalogSearch} onChange={setCatalogSearch} />
         <button type="submit" className="btn-ghost">Search</button>
       </form>
-      <CatalogResults key={view + ':' + query} kind={view} query={query} saved={saved} pending={pending}
-        toggle={item => void toggle(item)} requestBooking={setBookingItem} viewPortfolio={(ownerId, name) => setPortfolio({ ownerId, name })} />
+      <CatalogResults key={view + ':' + query} kind={view} query={query}
+        save={{ items: saved, pending, toggle: item => void toggle(item) }} requestBooking={setBookingItem}
+        viewPortfolio={(ownerId, name) => setPortfolio({ ownerId, name })} />
     </>}
     {portfolio && <ConnectedPublicPortfolio key={portfolio.ownerId} {...portfolio} onClose={() => setPortfolio(null)} />}
     {bookingItem && <ConnectedBookingRequest key={bookingItem.targetId} item={bookingItem} attempts={bookingAttempts.current}

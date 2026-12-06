@@ -42,10 +42,17 @@ const navItems = [
   { id: 'support', label: 'Help & disputes', icon: LifeBuoy },
 ];
 
-export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPayments, onGoToLanding, roleControl }: { roleControl?: ReactNode; onOpenChat?: () => void, onOpenPayments?: () => void, onOpenBooking?: () => void, onGoToLanding?: () => void }) {
+export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPayments, onGoToLanding, roleControl, initialTab = 'home' }: {
+  roleControl?: ReactNode;
+  onOpenChat?: () => void;
+  onOpenPayments?: () => void;
+  onOpenBooking?: () => void;
+  onGoToLanding?: () => void;
+  initialTab?: CustomerTab;
+}) {
   const backend = useBackendAccount();
   const [paymentReturnId, setPaymentReturnId] = useState(() => backend.connected ? checkoutReturnOrder(window.location.search) : null);
-  const [activeTab, setActiveTab] = useState<CustomerTab>(() => paymentReturnId ? 'booking' : 'home');
+  const [activeTab, setActiveTab] = useState<CustomerTab>(() => paymentReturnId ? 'booking' : initialTab);
   const [collection, setCollection] = useState<CollectionListing | null>(null);
   const { state: dashboard, dispatch } = useDashboard();
   const { state: bookings } = useBooking();
