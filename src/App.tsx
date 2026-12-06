@@ -1,6 +1,7 @@
 import AccountEmailSettings from './components/AccountEmailSettings';
 import ConnectedBookingRequest from './components/ConnectedBookingRequest';
 import type { CatalogItem } from './lib/connectedMarketplace';
+import type { Enquiry } from './lib/connectedEnquiries';
 import { useBackendAccount } from './lib/BackendAccountContext';
 import ConnectedSystemNotices from './components/ConnectedSystemNotices';
 import type { AccountRole } from './lib/apiSession';
@@ -93,8 +94,12 @@ export default function App() {
   const [view, setView] = useState<View>('main');
   const [adminTarget, setAdminTarget] = useState<{ id: string; key: number } | undefined>();
   const [bookingTab, setBookingTab] = useState<'chat' | 'checkout'>('chat');
-  const [workspace, setWorkspace] = useState<{ section: WorkspaceSection; id?: string; serviceId?: string; packageChoice?: PackageChoice; inquiryId?: string; key: number }>({ section: 'bookings', key: 0 });
+  const [workspace, setWorkspace] = useState<{ section: WorkspaceSection; id?: string; serviceId?: string; packageChoice?: PackageChoice; inquiryId?: string; enquiry?: Enquiry; key: number }>({ section: 'bookings', key: 0 });
   const openWorkspace = (section: WorkspaceSection = 'bookings', id?: string) => { setWorkspace(previous => ({ section, id, key: previous.key + 1 })); setView('workspace'); };
+  const openEnquiry = (enquiry: Enquiry) => {
+    setWorkspace(previous => ({ section: 'chat', enquiry, key: previous.key + 1 }));
+    setView('workspace');
+  };
   useEffect(() => { const openThread = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (typeof id === 'string') { const run = () => openWorkspace('chat', id); if (window.dispatchEvent(new CustomEvent('stagelink:before-navigation', { detail: run, cancelable: true }))) run(); } }; window.addEventListener('stagelink:open-thread', openThread); return () => window.removeEventListener('stagelink:open-thread', openThread); }, []);
   useEffect(() => {
     const openUpdate = (event: Event) => {
@@ -222,7 +227,7 @@ export default function App() {
             {backend.connected && <ConnectedSystemNotices />}
             {/* Booking Chat accessible to customer/artist */}
             {view === 'workspace' && ['customer', 'artist', 'renter'].includes(role) ? (
-              <BookingWorkspace roleControl={control(true)} key={workspace.key} initialSection={workspace.section} initialBookingId={workspace.id} initialServiceId={workspace.serviceId} initialPackageChoice={workspace.packageChoice} initialInquiryId={workspace.inquiryId} onBack={() => setView('main')} onGoToLanding={() => setView('landing')} />
+              <BookingWorkspace roleControl={control(true)} key={workspace.key} initialSection={workspace.section} initialBookingId={workspace.id} initialServiceId={workspace.serviceId} initialPackageChoice={workspace.packageChoice} initialInquiryId={workspace.inquiryId} initialEnquiry={workspace.enquiry} onBack={() => setView('main')} onGoToLanding={() => setView('landing')} />
             ) : (role === 'customer' || role === 'artist') && view === 'booking' ? (
               <BookingChat initialTab={bookingTab} onBack={() => setView('main')} />
             ) : role === 'visitor' || view === 'landing' ? (
@@ -245,7 +250,8 @@ export default function App() {
               </>
             ) : role === 'customer' ? (
               <CustomerDashboard key={view} initialTab={view === 'customer-bookings' ? 'booking' : 'home'}
-                roleControl={control(true)} onOpenBooking={() => openWorkspace('bookings')} onOpenPayments={() => openWorkspace('payments')} onOpenChat={() => openWorkspace('chat')} onGoToLanding={() => setView('landing')} />
+                roleControl={control(true)} onOpenBooking={() => openWorkspace('bookings')} onOpenPayments={() => openWorkspace('payments')}
+                onOpenChat={() => openWorkspace('chat')} onOpenEnquiry={openEnquiry} onGoToLanding={() => setView('landing')} />
             ) : role === 'artist' ? (
               <ArtistDashboard roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
             ) : role === 'renter' ? (
