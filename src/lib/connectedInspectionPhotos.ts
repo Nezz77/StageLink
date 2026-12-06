@@ -9,7 +9,7 @@ export type InspectionPhoto = { id: string; filename: string; status: string; re
 type Request = (path: string, options?: ApiRequest) => Promise<unknown>;
 
 type PrivatePhotoPurpose = 'inspection' | 'evidence';
-type PrivateAttachmentPurpose = PrivatePhotoPurpose | 'support';
+type PrivateAttachmentPurpose = PrivatePhotoPurpose | 'support' | 'verification';
 
 function photo(value: unknown, purpose: PrivateAttachmentPurpose): InspectionPhoto {
   const row = apiObject(value);
@@ -21,9 +21,9 @@ function photo(value: unknown, purpose: PrivateAttachmentPurpose): InspectionPho
 }
 
 function makePrivateAttachments(request: Request, origin: string, download: typeof fetch, purpose: PrivateAttachmentPurpose) {
-  const support = purpose === 'support';
-  const types = support ? [...mimeTypes, 'application/pdf'] : mimeTypes;
-  const limit = support ? 5 * 1024 * 1024 : maxUpload;
+  const acceptsPdf = purpose === 'support' || purpose === 'verification';
+  const types = acceptsPdf ? [...mimeTypes, 'application/pdf'] : mimeTypes;
+  const limit = acceptsPdf ? 5 * 1024 * 1024 : maxUpload;
   return {
     async list(signal: AbortSignal) {
       const row = apiObject(await request('me/assets', { signal }));
@@ -33,7 +33,7 @@ function makePrivateAttachments(request: Request, origin: string, download: type
     async upload(file: File, signal: AbortSignal) {
       if (!types.includes(file.type) || file.size < 1 || file.size > limit ||
           !/^[^\x00-\x1f\x7f/\\]{1,120}$/.test(file.name.trim())) {
-        throw new Error(support ? 'Choose a JPG, PNG, WebP or PDF file up to 5 MB with a filename of at most 120 characters.' :
+        throw new Error(acceptsPdf ? 'Choose a JPG, PNG, WebP or PDF file up to 5 MB with a filename of at most 120 characters.' :
           'Choose a JPG, PNG or WebP image up to 8 MB with a filename of at most 120 characters.');
       }
       const binary = await file.arrayBuffer();
@@ -59,10 +59,10 @@ function makePrivateAttachments(request: Request, origin: string, download: type
       const response = await download(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store' });
       const maxBytes = 9 * 1024 * 1024;
-      const allowedTypes = support ? ['image/webp', 'application/pdf'] : ['image/webp'];
+      const allowedTypes = acceptsPdf ? ['image/webp', 'application/pdf'] : ['image/webp'];
       if (!response.ok || !allowedTypes.includes(response.headers.get('Content-Type') ?? '') || Number(response.headers.get('Content-Length')) > maxBytes) {
         await response.body?.cancel().catch(() => undefined);
-        throw support ? new ApiError(response.status, 'SUPPORT_ATTACHMENT_UNAVAILABLE', 'This attachment is unavailable. Try loading it again.') :
+        throw acceptsPdf ? new ApiError(response.status, 'CASE_ATTACHMENT_UNAVAILABLE', 'This attachment is unavailable. Try loading it again.') :
           new ApiError(response.status, 'PHOTO_UNAVAILABLE', 'This photo is unavailable. Try loading it again.');
       }
       const image = await response.blob();
@@ -83,3 +83,6 @@ export const evidencePhotos = configuredSessionApi
 
 export const supportAttachments = configuredSessionApi
   ? makePrivateAttachments(configuredSessionApi.request, configuredSessionApi.origin, fetch, 'support') : null;
+
+export const verificationDocuments = configuredSessionApi
+  ? makePrivateAttachments(configuredSessionApi.request, configuredSessionApi.origin, fetch, 'verification') : null;

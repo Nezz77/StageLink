@@ -4,7 +4,7 @@ import { connectedBookings, type BookingSummary } from '../lib/connectedBookings
 import { connectedSupport, type SupportCase, type SupportEntry, type SupportStatus } from '../lib/connectedSupport';
 import type { ApiAccount } from '../lib/apiSession';
 import { Badge, Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
-import SupportAttachments, { SupportAttachment } from './SupportAttachments';
+import PrivateCaseAttachments, { PrivateCaseAttachment } from './PrivateCaseAttachments';
 
 type Page<T> = { items: T[]; nextCursor: string | null };
 const dates = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' });
@@ -99,7 +99,7 @@ function SupportForm({ account, onCancel, onCreated }: {
       <RelatedBooking account={account} value={bookingId} onChange={setBookingId} busy={busy} />
       <label className="mg-field">Details<textarea value={body} rows={5} required minLength={20} maxLength={2000}
         onChange={event => setBody(event.target.value)} disabled={busy} /><small>20–2,000 characters</small></label>
-      <SupportAttachments selected={assets} onChange={setAssets} disabled={busy} onUploading={setUploading} />
+      <PrivateCaseAttachments selected={assets} onChange={setAssets} disabled={busy} onUploading={setUploading} />
       <Notice error>{error}</Notice>
       <div className="mg-actions">
         <button className="btn-primary" type="submit" disabled={!canSubmit}>{busy ? 'Submitting…' : 'Submit case'}</button>
@@ -209,7 +209,7 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
     <p className="whitespace-pre-wrap break-words">{item.body}</p>
     {item.bookingId && <p className="mg-muted">Related booking · {item.bookingId.slice(0, 8)}</p>}
     {item.assetIds.length > 0 && <div className="grid gap-2"><h3>Private attachments</h3>
-      {item.assetIds.map((assetId, index) => <SupportAttachment key={assetId} assetId={assetId} label={'Attachment ' + (index + 1)} />)}
+      {item.assetIds.map((assetId, index) => <PrivateCaseAttachment key={assetId} assetId={assetId} label={'Attachment ' + (index + 1)} />)}
     </div>}
     <div className="mg-rule" />
     <h3>{staff ? 'Case history' : 'Conversation & updates'}</h3>
