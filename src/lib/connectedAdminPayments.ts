@@ -64,9 +64,10 @@ function payout(value: unknown, bookingId: string, providerId: string, source?: 
     manualSandboxPayoutStatus: row.manualSandboxPayoutStatus };
 }
 
-function booking(value: unknown): PaymentBooking {
+function booking(value: unknown, expectedProviderId?: string): PaymentBooking {
   const row = apiObject(value);
-  if (!isId(row.bookingId) || !isId(row.providerId) || row.currency !== 'LKR' || typeof row.cancelled !== 'boolean' ||
+  const providerId = expectedProviderId ?? row.providerId;
+  if (!isId(row.bookingId) || !isId(providerId) || row.currency !== 'LKR' || typeof row.cancelled !== 'boolean' ||
       typeof row.held !== 'boolean' || typeof row.completionVerified !== 'boolean' || !amount(row.holdRevision) ||
       (row.refundStatus !== null && !known(refundStatuses, row.refundStatus)) ||
       !Array.isArray(row.payments) || !row.payments.length || row.payments.length > 3) throw bad();
@@ -78,11 +79,11 @@ function booking(value: unknown): PaymentBooking {
   });
   if (new Set(payments.map(item => item.id)).size !== payments.length ||
       new Set(payments.map(item => item.purpose)).size !== payments.length) throw bad();
-  return { bookingId: row.bookingId, providerId: row.providerId, cancelled: row.cancelled, held: row.held, holdRevision: row.holdRevision,
+  return { bookingId: row.bookingId, providerId, cancelled: row.cancelled, held: row.held, holdRevision: row.holdRevision,
     completionVerified: row.completionVerified, refundStatus: row.refundStatus, payments,
-    payout: payout(row.payout, row.bookingId, row.providerId),
-    deductionPayout: payout(row.deductionPayout, row.bookingId, row.providerId, 'damageClaimId'),
-    arbitrationPayout: payout(row.arbitrationPayout, row.bookingId, row.providerId, 'arbitrationId') };
+    payout: payout(row.payout, row.bookingId, providerId),
+    deductionPayout: payout(row.deductionPayout, row.bookingId, providerId, 'damageClaimId'),
+    arbitrationPayout: payout(row.arbitrationPayout, row.bookingId, providerId, 'arbitrationId') };
 }
 
 function hold(value: unknown, expectedId: string): PayoutHold {
@@ -99,6 +100,31 @@ function offer(value: unknown): PayoutOffer | null {
     grossMinor !== platformFeeMinor + netMinor || !amount(destinationRevision) || destinationRevision < 1) throw bad();
   return { grossMinor, platformFeeMinor, netMinor, destinationRevision };
 }
+
+async function paymentPage(
+  request: (path: string, options?: ApiRequest) => Promise<unknown>,
+  path: 'admin/payments' | 'me/earnings',
+  cursor: string | undefined,
+  signal: AbortSignal,
+  providerId?: string,
+) {
+  if (cursor !== undefined && !isId(cursor)) throw bad();
+  const row = apiObject(await request(path, { query: { cursor }, signal }));
+  if (!Array.isArray(row.items) || row.items.length > 30 || (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw bad();
+  const items = row.items.map(value => booking(value, providerId));
+  if (new Set(items.map(item => item.bookingId)).size !== items.length ||
+      (row.nextCursor !== null && row.nextCursor !== items[items.length - 1]?.bookingId)) throw bad();
+  return { items, nextCursor: row.nextCursor };
+}
+
+export function makeProviderEarnings(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
+  return (providerId: string, cursor: string | undefined, signal: AbortSignal) => {
+    if (!isId(providerId)) throw bad();
+    return paymentPage(request, 'me/earnings', cursor, signal, providerId);
+  };
+}
+
+export const providerEarnings = configuredSessionApi ? makeProviderEarnings(configuredSessionApi.request) : null;
 
 export function makeAdminPayments(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
   const reconciliation = (id: string) => 'admin/payment-orders/' + id + '/reconciliation';
@@ -137,13 +163,7 @@ export function makeAdminPayments(request: (path: string, options?: ApiRequest) 
       return result;
     },
     async list(cursor: string | undefined, signal: AbortSignal) {
-      if (cursor !== undefined && !isId(cursor)) throw bad();
-      const row = apiObject(await request('admin/payments', { query: { cursor }, signal }));
-      if (!Array.isArray(row.items) || row.items.length > 30 || (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw bad();
-      const items = row.items.map(booking);
-      if (new Set(items.map(item => item.bookingId)).size !== items.length ||
-          (row.nextCursor !== null && row.nextCursor !== items[items.length - 1]?.bookingId)) throw bad();
-      return { items, nextCursor: row.nextCursor };
+      return paymentPage(request, 'admin/payments', cursor, signal);
     },
     async inspect(id: string, signal: AbortSignal): Promise<PaymentCheck> {
       if (!isId(id)) throw bad();

@@ -22,6 +22,7 @@ import MemberProfile from './MemberProfile';
 import PortfolioManager from './PortfolioManager';
 import ConnectedPortfolioManager from './ConnectedPortfolioManager';
 import ProviderFinances from './ProviderFinances';
+import ConnectedProviderEarnings from './ConnectedProviderEarnings';
 import ConnectedBookings from './ConnectedBookings';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 import { Badge, Empty, Panel, SearchField, Stats, requestDashboardNavigation } from './DashboardUI';
@@ -61,7 +62,8 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
   const showConnectedSupport = connected && account?.activeRole === role && tab === 'support';
   const showConnectedVerification = connected && account?.activeRole === role && tab === 'verification';
   const showConnectedOverview = connected && account?.activeRole === role && tab === 'overview';
-  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification || showConnectedOverview}>
+  const showConnectedEarnings = connected && account?.activeRole === role && tab === 'earnings';
+  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification || showConnectedOverview || showConnectedEarnings}>
     {showConnectedOverview ? <ConnectedProviderOverview key={account.id + ':' + role} account={account} role={role} navigate={navigate}
       create={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }} /> :
       showConnectedDesk ? <ConnectedBookings key={account.id + ':' + tab} accountId={account.id} providerRole={role}
@@ -71,7 +73,9 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
       ? <ConnectedProviderCalendar key={account.id + ':' + role} accountId={account.id} view={tab} onNavigate={navigate} /> : showConnectedPortfolio
       ? <ConnectedPortfolioManager key={account.id} verified={account.emailVerified} /> : showConnectedSupport
       ? <ConnectedSupport key={account.id} account={account} onBookings={() => navigate('bookingdesk')} /> : showConnectedVerification
-      ? <ConnectedVerification key={account.id + ':' + role} account={account} kind={role} /> : <div className="mg-page">
+      ? <ConnectedVerification key={account.id + ':' + role} account={account} kind={role} /> : showConnectedEarnings
+      ? <ConnectedProviderEarnings key={account.id + ':' + role} account={account} onPayoutAccount={() => navigate('payout')} />
+      : <div className="mg-page">
       <p className="mg-session-note">Demo workspace · Changes and saved drafts stay in this tab until refresh.</p>
       {tab === 'overview' && <><DashboardIntro eyebrow={artist ? 'YOUR ARTIST STUDIO' : 'RENTAL OPERATIONS'} title={artist ? 'The stage is' : 'Behind the'} emphasis={artist ? `yours, ${profile.name.split(' ')[0]}.` : 'great nights.'} description={artist ? 'Your next set, your next booking, and the work behind the music.' : 'Your equipment and events, ready for the next production.'} action={<button className="btn-primary" onClick={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }}><Plus size={16} />{artist ? 'Create a gig' : 'Add equipment'}</button>} />
         <section className="mg-provider-hero"><div><span className="sl-eyebrow">{artist ? 'ON THE BILL / ARTIST' : 'BACKSTAGE / RENTAL PARTNER'}</span><h2>{profile.name}</h2><p>{profile.specialty} · {profile.city}</p><div className="mg-actions"><button className="btn-ghost" onClick={() => setTab('profile')}>Edit profile<ArrowUpRight size={16} /></button><button className="btn-ghost" onClick={() => navigate('calendar')}>View calendar<CalendarDays size={16} /></button></div></div><div className="mg-hero-symbol" aria-hidden="true">{artist ? (<div className="mg-cd-disk"><div className="mg-cd-art"><img src="https://images.unsplash.com/photo-1511192336575-5a79af67a629?w=400&h=400&fit=crop" alt="album art" /></div><div className="mg-cd-label"><div className="mg-cd-label-text"><span>ARIA<br />NOVA</span></div></div><div className="mg-cd-spindle" /><div className="mg-cd-shine" /></div>) : (<Package />)}</div></section>

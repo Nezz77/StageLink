@@ -89,6 +89,7 @@ export default function ConnectedProviderOverview({ account, role, navigate, cre
     <div className="mg-actions">
       <button type="button" className="btn-ghost" onClick={() => navigate(catalog)}>{role === 'artist' ? 'Manage gigs' : 'Manage inventory'}</button>
       <button type="button" className="btn-ghost" onClick={() => navigate('profile')}>Edit profile</button>
+      <button type="button" className="btn-ghost" onClick={() => navigate('earnings')}>View earnings</button>
       <button type="button" className="btn-ghost" onClick={refresh} disabled={loading}>Refresh overview</button>
     </div>
     <Panel title="Last 30 days">
