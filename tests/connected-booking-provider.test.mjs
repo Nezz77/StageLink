@@ -39,3 +39,22 @@ test('the booking client rejects another provider and stale decision responses',
   await assert.rejects(api.decide(request, providerId, 'rejected', '', signal), { code: 'INVALID_API_RESPONSE' });
   assert.equal(writes, 1);
 });
+
+test('the customer calendar requests one month and keeps an account’s provider bookings out of the customer view', async () => {
+  const from = '2026-11-30T18:30:00.000Z';
+  const to = '2026-12-31T18:30:00.000Z';
+  const cursor = '56231157-7d4e-4ba4-98d5-10cfca9c7c61';
+  const otherBooking = { ...row, id: '2d03bc14-232f-46ce-a9c2-5054f2dd6fae', customerId: providerId, providerId: customerId };
+  const api = makeConnectedBookings(async (path, options) => {
+    assert.equal(path, 'me/bookings');
+    assert.deepEqual(options, { query: { from, to, cursor }, signal });
+    return { items: [row, otherBooking], nextCursor: null };
+  });
+  const page = await api.customerCalendarPage(customerId, from, to, cursor, signal);
+  assert.deepEqual(page.items.map(item => item.id), [id]);
+  const wrongMonth = makeConnectedBookings(async () => ({ items: [row], nextCursor: null }));
+  await assert.rejects(wrongMonth.customerCalendarPage(customerId, from, '2026-12-10T07:30:00.000Z', cursor, signal),
+    { code: 'INVALID_API_RESPONSE' });
+  await assert.rejects(wrongMonth.customerCalendarPage(cursor, from, to, cursor, signal),
+    { code: 'INVALID_API_RESPONSE' });
+});
