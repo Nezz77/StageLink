@@ -49,9 +49,9 @@ const identities = {
   admin: { title: 'Control room', name: 'StageLink Admin', initials: 'AD', tag: 'Platform operations', note: 'Keep the show running.' },
 };
 
-export default function DashboardShell({ role, navItems, activeTab, onNavigate, onGoToLanding, onOpenChat, controls, children }: {
+export default function DashboardShell({ role, navItems, activeTab, onNavigate, onGoToLanding, onOpenChat, controls, children, connectedContent = false }: {
   role: keyof typeof identities; navItems: DashboardNav[]; activeTab: string;
-  onNavigate: (tab: string) => void; onGoToLanding?: () => void; onOpenChat?: () => void; controls?: ReactNode; children: ReactNode;
+  onNavigate: (tab: string) => void; onGoToLanding?: () => void; onOpenChat?: () => void; controls?: ReactNode; children: ReactNode; connectedContent?: boolean;
 }) {
   const { state: dashboard } = useDashboard();
   const { state: bookings } = useBooking();
@@ -205,7 +205,7 @@ export default function DashboardShell({ role, navItems, activeTab, onNavigate, 
           </div>
         </header>
         <main ref={contentRef} id="dashboard-content" className="sl-main" tabIndex={-1}>
-          {backend.connected && <div className="mg-workspace-banner" role="status"><strong>Preview workspace</strong>You’re signed in. Bookings, payments and other workspace activity are still simulated.</div>}
+          {backend.connected && !connectedContent && <div className="mg-workspace-banner" role="status"><strong>Preview workspace</strong>You’re signed in. Bookings, payments and other workspace activity are still simulated.</div>}
           <AccountVerificationNotice />
           {dashboard.maintenance && <div className="mg-workspace-banner mg-maintenance-banner" role="status"><strong>Maintenance preview</strong>The demo is showing a maintenance notice. You can continue exploring the workspace.</div>}
           {dashboard.announcement && <div className="mg-workspace-banner" role="status"><strong>From the StageLink team · Demo announcement</strong>{dashboard.announcement}</div>}

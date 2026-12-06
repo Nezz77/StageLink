@@ -15,6 +15,8 @@ import { requestDashboardNavigation } from './DashboardUI';
 import DashboardShell, { DashboardIntro, GlassSurface } from './DashboardShell';
 import BrowseArtistsPage from './BrowseArtistsPage';
 import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
+import ConnectedMarketplace from './ConnectedMarketplace';
+import { useBackendAccount } from '../lib/BackendAccountContext';
 
 type CustomerTab = 'home' | 'saved' | 'booking' | 'profile' | 'browse' | 'equipment' | 'support';
 type SpotlightListing = {
@@ -42,6 +44,9 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
   const [collection, setCollection] = useState<CollectionListing | null>(null);
   const { state: dashboard, dispatch } = useDashboard();
   const { state: bookings } = useBooking();
+  const backend = useBackendAccount();
+  const marketplaceView = activeTab === 'saved' ? 'saved' : activeTab === 'equipment' ? 'rental'
+    : activeTab === 'home' || activeTab === 'browse' ? 'gig' : null;
   const savedIds = dashboard.savedListings;
   const recommendedArtists = collectionsFor(dashboard, 'artist').map((collection, index) => {
     const item = dashboard.listings.find(item => item.id === collection.catalogId)!;
@@ -84,8 +89,11 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
     </article>
   );
 
-  return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
-    <div key={activeTab} className="animate-slide-up">
+  const connectedCatalog = backend.connected && marketplaceView !== null;
+  return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedCatalog}
+    onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
+    {backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView} onBrowse={() => navigate('home')} />
+    : <div key={activeTab} className="animate-slide-up">
       {activeTab === 'home' && <>
         <DashboardIntro eyebrow="YOUR BACKSTAGE PASS" title="Good evening," emphasis={`${dashboard.profiles.customer.name.split(' ')[0]}.`} description="A little inspiration. A little planning. An unforgettable night." action={<button className="btn-ghost sl-action" onClick={onOpenBooking}><Icon.Calendar className="w-4 h-4" /> My bookings</button>} />
         <section className="sl-discovery-hero" aria-label="Discover your next performer">
@@ -101,6 +109,6 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
       {activeTab === 'equipment' && <><button className="btn-ghost sl-collection-back mb-6" onClick={() => navigate('home')}>← Back to Discover</button>{collection ? <CollectionDetailPage listing={collection} onBack={() => setCollection(null)} /> : <RentEquipmentPage onOpenCollection={setCollection} />}</>}
       {activeTab === 'profile' && <MemberProfile />}
       {activeTab === 'browse' && <><button className="btn-ghost sl-collection-back mb-6" onClick={() => navigate('home')}>← Back to Discover</button>{collection ? <CollectionDetailPage listing={collection} onBack={() => setCollection(null)} /> : <BrowseArtistsPage onOpenCollection={setCollection} />}</>}
-    </div>
+    </div>}
   </DashboardShell>;
 }
