@@ -12,6 +12,7 @@ import AvailabilityEditor from './AvailabilityEditor';
 import CasePortal from './CasePortal';
 import ConnectedSupport from './ConnectedSupport';
 import ConnectedVerification from './ConnectedVerification';
+import ConnectedProviderOverview from './ConnectedProviderOverview';
 import { Landmark, ShieldCheck, LifeBuoy } from 'lucide-react';
 import ListingManager from './ListingManager';
 import ConnectedRentalListings from './ConnectedRentalListings';
@@ -59,8 +60,11 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
   const showConnectedPortfolio = connected && account?.activeRole === 'artist' && artist && tab === 'portfolio';
   const showConnectedSupport = connected && account?.activeRole === role && tab === 'support';
   const showConnectedVerification = connected && account?.activeRole === role && tab === 'verification';
-  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification}>
-    {showConnectedDesk ? <ConnectedBookings key={account.id + ':' + tab} accountId={account.id} providerRole={role}
+  const showConnectedOverview = connected && account?.activeRole === role && tab === 'overview';
+  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification || showConnectedOverview}>
+    {showConnectedOverview ? <ConnectedProviderOverview key={account.id + ':' + role} account={account} role={role} navigate={navigate}
+      create={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }} /> :
+      showConnectedDesk ? <ConnectedBookings key={account.id + ':' + tab} accountId={account.id} providerRole={role}
       heading={tab === 'rentals' ? 'Active rentals' : undefined} initialStatus={tab === 'requests' ? 'held' : tab === 'rentals' ? 'agreed' : ''} /> : showConnectedInventory
       ? <ConnectedRentalListings key={account.id} initiallyNew={newListing} /> : showConnectedGigs
       ? <ConnectedArtistGigs key={account.id} account={account} initiallyNew={newListing} /> : showConnectedCalendar
