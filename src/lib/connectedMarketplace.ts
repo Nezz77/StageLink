@@ -6,7 +6,7 @@ export type CatalogKind = 'gig' | 'rental';
 export type SavedKind = CatalogKind | 'artist';
 export type Target = { kind: SavedKind; targetId: string };
 export type CatalogItem = { kind: CatalogKind; targetId: string; title: string; provider: string; city: string;
-  priceMinor: number; rental: RentalSelection | null };
+  priceMinor: number; rental: RentalSelection | null; ownerId?: string };
 export type SavedItem = Target & { title: string | null; available: boolean };
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -31,7 +31,8 @@ function catalogItem(kind: CatalogKind, value: unknown): CatalogItem {
       typeof provider.displayName !== 'string' || typeof provider.city !== 'string' ||
       typeof priceMinor !== 'number' || !Number.isSafeInteger(priceMinor) || priceMinor < 1) throw invalid();
   return { kind, targetId: row.id, title: row.title, provider: provider.displayName, city: provider.city, priceMinor,
-    rental: kind === 'rental' ? readRentalSelection(row) : null };
+    rental: kind === 'rental' ? readRentalSelection(row) : null,
+    ...(kind === 'gig' && typeof row.ownerId === 'string' && uuid.test(row.ownerId) ? { ownerId: row.ownerId } : {}) };
 }
 
 function page<T>(value: unknown, parse: (item: unknown) => T) {
