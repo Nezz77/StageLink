@@ -3,8 +3,9 @@ import { ApiError } from '../lib/apiTransport';
 import { gateways, paymentPurposes, paymentStatuses } from '../lib/connectedBookingPayments';
 import {
   adminPayments, assessments, manualStatuses, payoutStates, providerStates, refundStatuses, stripeStatuses,
-  type PaymentBooking, type PaymentCheck, type PaymentRecord, type PayoutRecord, type RecoveryRecord,
+  type PaymentBooking, type PaymentCheck, type PaymentRecord, type PayoutPreparation, type PayoutRecord, type RecoveryRecord,
 } from '../lib/connectedAdminPayments';
+import ConnectedPayoutPreparation from './ConnectedPayoutPreparation';
 import ConnectedSandboxSettlement from './ConnectedSandboxSettlement';
 import { Badge, Empty, Notice, Panel } from './DashboardUI';
 
@@ -86,12 +87,17 @@ function Payout({ title, record, allowManual = false }: { title: string; record:
 
 function PaymentDetails({ row }: { row: PaymentBooking }) {
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [showPreparation, setShowPreparation] = useState(false);
+  const [preparation, setPreparation] = useState<PayoutPreparation | null>(null);
+  const held = preparation ? preparation.hold?.held : row.held;
+  const holdRevision = preparation?.hold?.revision ?? row.holdRevision;
+  const service = preparation ? preparation.payout : row.payout;
   const order = row.payments.find(item => item.id === orderId);
   return <div className="grid gap-3">
     <p className="break-all">Provider {row.providerId}</p>
     <div className="mg-actions">
       <Badge value={row.completionVerified ? 'live' : 'pending'}>{row.completionVerified ? 'Completion verified' : 'Completion unverified'}</Badge>
-      {row.held && <Badge value="pending">Payout hold · Revision {row.holdRevision}</Badge>}
+      {held && <Badge value="pending">Payout hold · Revision {holdRevision}</Badge>}
       {row.cancelled && <Badge value="cancelled">Booking cancelled</Badge>}
       {row.refundStatus && <Badge value="pending">Refund request · {refundStatuses[row.refundStatus]}</Badge>}
     </div>
@@ -103,10 +109,13 @@ function PaymentDetails({ row }: { row: PaymentBooking }) {
         onClick={() => setOrderId(current => current === payment.id ? null : payment.id)}>Reconcile payment</button>
       {order?.id === payment.id && <PaymentEvidence order={order} />}
     </article>)}
-    {row.payout && <Payout title="Service payout" record={row.payout} allowManual />}
+    <button type="button" className="btn-ghost justify-self-start" aria-expanded={showPreparation}
+      onClick={() => setShowPreparation(value => !value)}>{showPreparation ? 'Hide payout preparation' : 'Manage service payout'}</button>
+    {showPreparation && <ConnectedPayoutPreparation booking={row} onChange={setPreparation} />}
+    {service && <Payout title="Service payout" record={service} allowManual />}
     {row.deductionPayout && <Payout title="Rental deposit deduction payout" record={row.deductionPayout} />}
     {row.arbitrationPayout && <Payout title="Dispute award payout" record={row.arbitrationPayout} />}
-    {!row.payout && !row.deductionPayout && !row.arbitrationPayout && <p>No payout is reserved.</p>}
+    {!service && !row.deductionPayout && !row.arbitrationPayout && <p>No payout is reserved.</p>}
   </div>;
 }
 
