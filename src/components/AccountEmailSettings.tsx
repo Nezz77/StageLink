@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { configuredSessionApi, type PendingEmailChange } from '../lib/apiSession';
+import { useBackendAccount } from '../lib/BackendAccountContext';
 import { ApiError } from '../lib/apiTransport';
 import { Modal, Notice } from './DashboardUI';
+import PromotionalEmailPreference from './PromotionalEmailPreference';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const errorMessage = (error: unknown) => error instanceof ApiError ? error.message : 'StageLink could not complete this email settings request. Try again.';
 
 export default function AccountEmailSettings({ email, onClose }: { email: string; onClose: () => void }) {
   const api = configuredSessionApi;
+  const { account } = useBackendAccount();
+  const canOptIn = Boolean(account?.emailVerified && account.roles.some(role => role !== 'admin'));
   const [pending, setPending] = useState<PendingEmailChange | null | undefined>(undefined);
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState('');
@@ -92,6 +96,7 @@ export default function AccountEmailSettings({ email, onClose }: { email: string
         {pending && <p className="text-sm">Requesting another change expires the previous link.</p>}
         <button className="btn-primary justify-self-start" type="submit" disabled={busy}>Send confirmation link</button>
       </form>}
+      <PromotionalEmailPreference key={email} canOptIn={canOptIn} />
     </div>
   </Modal>;
 }

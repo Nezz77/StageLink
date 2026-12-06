@@ -15,7 +15,7 @@ function Details({ items }: { items: [string, string][] }) {
   )}</dl>;
 }
 
-export default function CommunicationReadiness() {
+export default function CommunicationReadiness({ onPromotionalEmailStatus }: { onPromotionalEmailStatus: (enabled: boolean) => void }) {
   const [status, setStatus] = useState<CommunicationStatus | null>(null);
   const [result, setResult] = useState<MailCheck | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,15 +31,19 @@ export default function CommunicationReadiness() {
     const { signal } = controller;
     setLoading(true);
     setReadError('');
+    onPromotionalEmailStatus(false);
     connectedCommunications.status(signal).then(data => {
-      if (!signal.aborted) setStatus(data);
+      if (!signal.aborted) {
+        setStatus(data);
+        onPromotionalEmailStatus(data.email.promotionalEnabled);
+      }
     }).catch(error => {
       if (!signal.aborted) setReadError(message(error));
     }).finally(() => {
       if (!signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, onPromotionalEmailStatus]);
 
   async function runCheck() {
     if (!connectedCommunications || smtp.current) return;
