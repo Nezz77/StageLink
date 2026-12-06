@@ -124,6 +124,26 @@ export default function App() {
   const marketDone = useCallback(() => setPendingMarket(null), []);
   useEffect(() => { const open = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (typeof id === 'string') requestDashboardNavigation(() => marketChat(undefined, id)); }; window.addEventListener('stagelink:open-inquiry', open); return () => window.removeEventListener('stagelink:open-inquiry', open); }, [marketChat]);
   const [authMode, setAuthMode] = useState<AuthType | null>(null);
+  const authOpener = useRef<HTMLElement | null>(null);
+  const pendingAuthFocus = useRef<HTMLElement | null>(null);
+  function openAuth(mode: AuthType) {
+    if (!authMode) {
+      authOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+    setAuthMode(mode);
+  }
+  function closeAuth() {
+    pendingAuthFocus.current = authOpener.current;
+    setAuthMode(null);
+    setPendingMarket(null);
+    setPublicBooking(null);
+  }
+  useEffect(() => {
+    if (authMode) return;
+    const opener = pendingAuthFocus.current;
+    pendingAuthFocus.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  }, [authMode]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isDark, setIsDark] = useState(true);
   const [isSplashLogoTransition, setIsSplashLogoTransition] = useState(false);
@@ -193,18 +213,18 @@ export default function App() {
     if (backend.account) setAuthMode(null);
     else { setPendingMarket(null); setPublicBooking(null); }
   }, [backend.connected, backend.account?.id]);
-  const control = (inline = false) => <RoleSwitcher currentRole={role} onSwitch={handleRoleSwitch} inline={inline} onSignIn={() => { setView('landing'); setAuthMode('login'); }} onEmailSettings={() => setShowEmailSettings(true)} />;
+  const control = (inline = false) => <RoleSwitcher currentRole={role} onSwitch={handleRoleSwitch} inline={inline} onSignIn={() => openAuth('login')} onEmailSettings={() => setShowEmailSettings(true)} />;
   const canSwitchCustomer = !backend.connected || backend.account?.roles.includes('customer');
   const requestPublicBooking = (item: CatalogItem) => {
     setPublicBooking(item);
-    if (!backend.account) setAuthMode('login');
+    if (!backend.account) openAuth('login');
   };
 
   return (
     <AppearanceProvider isDark={isDark} onThemeChange={handleThemeChange}>
     <DashboardProvider key={`${backend.account?.id ?? 'preview'}:${session}`} actor={role}>
       <BookingProvider actor={role}>
-      <MarketplaceBridge actor={role} pending={pendingMarket} onDone={marketDone} onBook={marketBook} onChat={marketChat} onNeedCustomer={intent => { setPendingMarket(intent); if (role === 'visitor') setAuthMode('login'); else setCustomerPrompt(true); }} />
+      <MarketplaceBridge actor={role} pending={pendingMarket} onDone={marketDone} onBook={marketBook} onChat={marketChat} onNeedCustomer={intent => { setPendingMarket(intent); if (role === 'visitor') openAuth('login'); else setCustomerPrompt(true); }} />
       {customerPrompt && <ConfirmDialog title={backend.connected ? canSwitchCustomer ? 'Switch to your customer role?' : 'Customer access required' : 'Continue as the demo customer?'} confirm={canSwitchCustomer ? backend.connected ? 'Switch to customer' : 'Use customer demo' : 'Close'} onClose={() => { setCustomerPrompt(false); setPendingMarket(null); }} onConfirm={() => { setCustomerPrompt(false); if (canSwitchCustomer) handleRoleSwitch('customer'); else setPendingMarket(null); }}>{canSwitchCustomer ? 'Bookings and enquiries use your customer role.' : 'This account does not include customer access. Sign in with an account that has customer membership to book.'}</ConfirmDialog>}
       {backend.error && <div className="sl-account-error" role="alert"><span>{backend.error}</span><button type="button" onClick={backend.retry} disabled={backend.busy || backend.checking}>Try again</button><button type="button" aria-label="Dismiss account notice" onClick={backend.dismiss}>×</button></div>}
       {publicBooking && backend.account && !authMode && (role === 'customer' ?
@@ -233,7 +253,7 @@ export default function App() {
             ) : role === 'visitor' || view === 'landing' ? (
               <>
                 <LandingPage
-                  onAuth={setAuthMode}
+                  onAuth={openAuth}
                   onPublicBooking={backend.connected ? requestPublicBooking : undefined}
                   isDark={isDark}
                   onThemeChange={handleThemeChange}
@@ -243,7 +263,7 @@ export default function App() {
                 {authMode && (
                   <AuthModal
                     initialMode={authMode}
-                    onClose={() => { setAuthMode(null); setPendingMarket(null); setPublicBooking(null); }}
+                    onClose={closeAuth}
                     onSuccess={handleLogin}
                   />
                 )}
@@ -260,7 +280,7 @@ export default function App() {
               <AdminDashboard paymentTarget={adminTarget} roleControl={control(true)} onGoToLanding={() => setView('landing')} />
             )}
 
-            {!authMode && !customerPrompt && (role === 'visitor' || view === 'landing' || view === 'booking') && control()}
+            {!customerPrompt && (role === 'visitor' || view === 'landing' || view === 'booking') && <div hidden={Boolean(authMode)}>{control()}</div>}
           </div>
         )}
       </LayoutGroup>

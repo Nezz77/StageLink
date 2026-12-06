@@ -318,6 +318,7 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const active = useRef<AbortController | null>(null);
+  const focusCreatedCase = useRef<string | null>(null);
   async function load(cursor?: string) {
     if (!supportApi || active.current) return;
     const controller = new AbortController();
@@ -366,6 +367,7 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
     {!staff && !account.emailVerified && <p>Verify your email to submit a case.</p>}
     <Notice>{notice}</Notice>
     {creating ? <SupportForm account={account} onCancel={() => setCreating(false)} onCreated={item => {
+      focusCreatedCase.current = item.id;
       setCreating(false);
       setSelected(item);
       setPage(previous => ({ items: unique([item, ...(previous?.items ?? [])]), nextCursor: previous?.nextCursor ?? null }));
@@ -381,6 +383,11 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
         <Notice error>{error}</Notice>
         {page && !rows.length && <Empty title="No support cases." />}
         <div className="mg-case-list">{rows.map(item => <button type="button" key={item.id} aria-pressed={item.id === selected?.id}
+          ref={button => {
+            if (!button || focusCreatedCase.current !== item.id) return;
+            focusCreatedCase.current = null;
+            button.focus();
+          }}
           onClick={() => { if (selected?.id !== item.id) requestDashboardNavigation(() => setSelected(item)); }}>
           <Badge value={item.status}>{statusLabel[item.status]}</Badge><h3>{item.subject}</h3>
           <p>{dates.format(new Date(item.createdAt))}</p>
