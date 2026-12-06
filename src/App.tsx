@@ -5,6 +5,7 @@ import type { Enquiry } from './lib/connectedEnquiries';
 import { useBackendAccount } from './lib/BackendAccountContext';
 import ConnectedSystemNotices from './components/ConnectedSystemNotices';
 import type { AccountRole } from './lib/apiSession';
+import type { NotificationDestination } from './lib/connectedNotifications';
 import type { PackageChoice } from './lib/gigPackages';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
@@ -93,6 +94,7 @@ export default function App() {
   const role: Role = backend.connected ? backend.account?.activeRole ?? 'visitor' : demoRole;
   const [view, setView] = useState<View>('main');
   const [adminTarget, setAdminTarget] = useState<{ id: string; key: number } | undefined>();
+  const [supportTarget, setSupportTarget] = useState<{ id: string; accountId: string; role: AccountRole; key: number }>();
   const [bookingTab, setBookingTab] = useState<'chat' | 'checkout'>('chat');
   const [workspace, setWorkspace] = useState<{ section: WorkspaceSection; id?: string; serviceId?: string; packageChoice?: PackageChoice; inquiryId?: string; enquiry?: Enquiry; key: number }>({ section: 'bookings', key: 0 });
   const openWorkspace = (section: WorkspaceSection = 'bookings', id?: string) => { setWorkspace(previous => ({ section, id, key: previous.key + 1 })); setView('workspace'); };
@@ -115,6 +117,27 @@ export default function App() {
     window.addEventListener('stagelink:open-update', openUpdate);
     return () => window.removeEventListener('stagelink:open-update', openUpdate);
   }, [role]);
+  const currentSupportTarget = supportTarget?.accountId === backend.account?.id && supportTarget?.role === role ? supportTarget : undefined;
+  useEffect(() => {
+    function openNotification(event: Event) {
+      const target = (event as CustomEvent<NotificationDestination & { accountId: string; role: AccountRole }>).detail;
+      if (!target || target.accountId !== backend.account?.id || target.role !== role ||
+          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target.id)) return;
+      if (target.area === 'support') {
+        setAdminTarget(undefined);
+        setSupportTarget(previous => ({ id: target.id, accountId: target.accountId, role: target.role, key: (previous?.key ?? 0) + 1 }));
+        setView('main');
+      } else if (target.area === 'booking' || target.area === 'conversation') {
+        setSupportTarget(undefined);
+        if (role === 'admin') {
+          setAdminTarget(previous => ({ id: target.id, key: (previous?.key ?? 0) + 1 }));
+          setView('main');
+        } else openWorkspace(target.area === 'conversation' ? 'chat' : 'bookings', target.id);
+      }
+    }
+    window.addEventListener('stagelink:open-connected-notification', openNotification);
+    return () => window.removeEventListener('stagelink:open-connected-notification', openNotification);
+  }, [backend.account?.id, role]);
   const [publicBooking, setPublicBooking] = useState<CatalogItem | null>(null);
   const publicBookingAttempts = useRef(new Map<string, string>());
   const [pendingMarket, setPendingMarket] = useState<MarketIntent | null>(null);
@@ -208,7 +231,7 @@ export default function App() {
 
   useEffect(() => {
     if (!backend.connected) return;
-    setSession(value => value + 1); setView('main'); setAdminTarget(undefined); setCustomerPrompt(false); setShowEmailSettings(false);
+    setSession(value => value + 1); setView('main'); setAdminTarget(undefined); setSupportTarget(undefined); setCustomerPrompt(false); setShowEmailSettings(false);
     publicBookingAttempts.current.clear();
     if (backend.account) setAuthMode(null);
     else { setPendingMarket(null); setPublicBooking(null); }
@@ -269,15 +292,18 @@ export default function App() {
                 )}
               </>
             ) : role === 'customer' ? (
-              <CustomerDashboard key={view} initialTab={view === 'customer-bookings' ? 'booking' : 'home'}
+              <CustomerDashboard key={currentSupportTarget?.key ?? view} initialTab={currentSupportTarget ? 'support' : view === 'customer-bookings' ? 'booking' : 'home'} initialSupportCaseId={currentSupportTarget?.id}
                 roleControl={control(true)} onOpenBooking={() => openWorkspace('bookings')} onOpenPayments={() => openWorkspace('payments')}
                 onOpenChat={() => openWorkspace('chat')} onOpenEnquiry={openEnquiry} onGoToLanding={() => setView('landing')} />
             ) : role === 'artist' ? (
-              <ArtistDashboard roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
+              <ArtistDashboard key={currentSupportTarget?.key} initialSupportCaseId={currentSupportTarget?.id}
+                roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
             ) : role === 'renter' ? (
-              <RenterDashboard roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
+              <RenterDashboard key={currentSupportTarget?.key} initialSupportCaseId={currentSupportTarget?.id}
+                roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
             ) : (
-              <AdminDashboard paymentTarget={adminTarget} roleControl={control(true)} onGoToLanding={() => setView('landing')} />
+              <AdminDashboard key={currentSupportTarget?.key} initialSupportCaseId={currentSupportTarget?.id}
+                paymentTarget={adminTarget} roleControl={control(true)} onGoToLanding={() => setView('landing')} />
             )}
 
             {!customerPrompt && (role === 'visitor' || view === 'landing' || view === 'booking') && <div hidden={Boolean(authMode)}>{control()}</div>}

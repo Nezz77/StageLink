@@ -2,17 +2,19 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { configuredSessionApi, type AccountRole } from './apiSession';
 
-const conversations = {
+const channels = {
   booking: { id: 'bookingId', join: 'chat:join', changed: 'chat:changed' },
   support: { id: 'caseId', join: 'support:join', changed: 'support:changed' },
+  inbox: { id: null, join: 'notifications:subscribe', changed: 'notifications:changed' },
 } as const;
 
-function identifies(value: unknown, field: string, id: string): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && (value as Record<string, unknown>)[field] === id);
+function identifies(value: unknown, field: string | null, id: string): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return field === null ? Object.keys(value).length === 0 : (value as Record<string, unknown>)[field] === id;
 }
 
-export function useConversationUpdates(
-  kind: keyof typeof conversations,
+function useUpdates(
+  kind: keyof typeof channels,
   id: string,
   actorId: string | undefined,
   role: AccountRole | undefined,
@@ -24,7 +26,7 @@ export function useConversationUpdates(
   useEffect(() => {
     const session = configuredSessionApi;
     if (!session || !actorId || !role) return;
-    const topic = conversations[kind];
+    const topic = channels[kind];
     let stopped = false;
     let socket: Socket | null = null;
     let connectedWith: string | null = null;
@@ -65,7 +67,8 @@ export function useConversationUpdates(
       socket = client;
       client.on('connect', () => {
         const connectionId = client.id;
-        void client.timeout(5_000).emitWithAck(topic.join, { [topic.id]: id }).then((reply: unknown) => {
+        const payload = topic.id === null ? {} : { [topic.id]: id };
+        void client.timeout(5_000).emitWithAck(topic.join, payload).then((reply: unknown) => {
           if (stopped || client.id !== connectionId || !reply || typeof reply !== 'object' ||
             !('ok' in reply) || reply.ok !== true || !('data' in reply) || !identifies(reply.data, topic.id, id)) return;
           setLive(true);
@@ -94,4 +97,14 @@ export function useConversationUpdates(
   }, [actorId, id, kind, role]);
 
   return live;
+}
+
+export function useConversationUpdates(
+  kind: 'booking' | 'support', id: string, actorId: string | undefined, role: AccountRole | undefined, onChange: () => void,
+) {
+  return useUpdates(kind, id, actorId, role, onChange);
+}
+
+export function useNotificationUpdates(actorId: string, role: AccountRole, onChange: () => void) {
+  return useUpdates('inbox', '', actorId, role, onChange);
 }
