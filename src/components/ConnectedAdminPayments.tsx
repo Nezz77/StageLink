@@ -5,6 +5,7 @@ import {
   adminPayments, assessments, manualStatuses, payoutStates, providerStates, refundStatuses, stripeStatuses,
   type PaymentBooking, type PaymentCheck, type PaymentRecord, type PayoutRecord, type RecoveryRecord,
 } from '../lib/connectedAdminPayments';
+import ConnectedSandboxSettlement from './ConnectedSandboxSettlement';
 import { Badge, Empty, Notice, Panel } from './DashboardUI';
 
 const lkr = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
@@ -63,7 +64,9 @@ function PaymentEvidence({ order }: { order: PaymentRecord }) {
   </section>;
 }
 
-function Payout({ title, record }: { title: string; record: PayoutRecord }) {
+function Payout({ title, record, allowManual = false }: { title: string; record: PayoutRecord; allowManual?: boolean }) {
+  const [showHistory, setShowHistory] = useState(false);
+  const [manualStatus, setManualStatus] = useState(record.manualSandboxPayoutStatus);
   return <section className="sl-conversation-form" aria-label={title}>
     <div className="sl-payment-heading"><h4>{title}</h4><Badge value={record.status === 'review_required' ? 'pending' : 'reserved'}>
       {payoutStates[record.status]}</Badge></div>
@@ -74,7 +77,10 @@ function Payout({ title, record }: { title: string; record: PayoutRecord }) {
       <div><dt>Provider amount</dt><dd>{money(record.netMinor)}</dd></div>
     </dl>
     {record.stripeTransferStatus && <p>Stripe test transfer · {stripeStatuses[record.stripeTransferStatus]}</p>}
-    {record.manualSandboxPayoutStatus && <p>Manual sandbox settlement · {manualStatuses[record.manualSandboxPayoutStatus]}</p>}
+    {manualStatus && <p>Manual sandbox settlement · {manualStatuses[manualStatus]}</p>}
+    {allowManual && <button type="button" className="btn-ghost justify-self-start" aria-expanded={showHistory}
+      onClick={() => setShowHistory(value => !value)}>{showHistory ? 'Hide sandbox settlement history' : 'View sandbox settlement history'}</button>}
+    {showHistory && <ConnectedSandboxSettlement key={record.id} record={record} onStatus={setManualStatus} />}
   </section>;
 }
 
@@ -97,7 +103,7 @@ function PaymentDetails({ row }: { row: PaymentBooking }) {
         onClick={() => setOrderId(current => current === payment.id ? null : payment.id)}>Reconcile payment</button>
       {order?.id === payment.id && <PaymentEvidence order={order} />}
     </article>)}
-    {row.payout && <Payout title="Service payout" record={row.payout} />}
+    {row.payout && <Payout title="Service payout" record={row.payout} allowManual />}
     {row.deductionPayout && <Payout title="Rental deposit deduction payout" record={row.deductionPayout} />}
     {row.arbitrationPayout && <Payout title="Dispute award payout" record={row.arbitrationPayout} />}
     {!row.payout && !row.deductionPayout && !row.arbitrationPayout && <p>No payout is reserved.</p>}
