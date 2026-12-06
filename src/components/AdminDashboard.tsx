@@ -13,6 +13,7 @@ import ConnectedDepositClaimReview from './ConnectedDepositClaimReview';
 import AdminReviewDesk from './AdminReviewDesk';
 import ProviderProfileReview from './ProviderProfileReview';
 import SystemControls from './SystemControls';
+import ConnectedSystemControls from './ConnectedSystemControls';
 import { requestDashboardNavigation } from './DashboardUI';
 import { useDashboard } from '../lib/DashboardContext';
 import { terminalCase } from '../lib/dashboard';
@@ -50,7 +51,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
       ? <ConnectedAdminDisputes key={account.id} onPayment={openPayment} />
       : <AdminReviewDesk kind="disputes" onPayment={openPayment} />)}
     {activeTab === 'ai-engine' && (account?.activeRole === 'admin' ? <ConnectedAdminAI key={account.id} /> : <AdminAIEngine />)}
-    {activeTab === 'system' && <SystemControls />}
+    {activeTab === 'system' && (account?.activeRole === 'admin' ? <ConnectedSystemControls key={account.id} /> : <SystemControls />)}
     {activeTab === 'completion-review' && account?.activeRole === 'admin' && <ConnectedCompletionReviews key={account.id} />}
     {activeTab === 'deposit-claims' && account?.activeRole === 'admin' && <ConnectedDepositClaimReview key={account.id} />}
     {activeTab === 'media-review' && account?.activeRole === 'admin' && <ConnectedMediaReview key={account.id} />}

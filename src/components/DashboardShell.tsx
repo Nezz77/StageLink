@@ -207,8 +207,8 @@ export default function DashboardShell({ role, navItems, activeTab, onNavigate, 
         <main ref={contentRef} id="dashboard-content" className="sl-main" tabIndex={-1}>
           {backend.connected && !connectedContent && <div className="mg-workspace-banner" role="status"><strong>Preview workspace</strong>You’re signed in. Bookings, payments and other workspace activity are still simulated.</div>}
           <AccountVerificationNotice />
-          {dashboard.maintenance && <div className="mg-workspace-banner mg-maintenance-banner" role="status"><strong>Maintenance preview</strong>The demo is showing a maintenance notice. You can continue exploring the workspace.</div>}
-          {dashboard.announcement && <div className="mg-workspace-banner" role="status"><strong>From the StageLink team · Demo announcement</strong>{dashboard.announcement}</div>}
+          {!backend.connected && dashboard.maintenance && <div className="mg-workspace-banner mg-maintenance-banner" role="status"><strong>Maintenance preview</strong>The demo is showing a maintenance notice. You can continue exploring the workspace.</div>}
+          {!backend.connected && dashboard.announcement && <div className="mg-workspace-banner" role="status"><strong>From the StageLink team · Demo announcement</strong>{dashboard.announcement}</div>}
 {children}</main>
         <footer className="sl-footer"><span>STAGELINK</span><span>Made for moments that matter.</span><span>BACKSTAGE / 2026</span></footer>
       </div>
