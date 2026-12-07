@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Bell, Check, MessageCircle, Ticket, X } from "lucide-react"
+import ConnectedNotificationCenter from './ConnectedNotificationCenter'
+import { useBackendAccount } from '../lib/BackendAccountContext'
 import { useBooking } from "../lib/BookingContext"
 import { notificationsFor, bookingService, unreadFor, visibleTo } from "../lib/pipeline"
 import "../pipeline.css"
@@ -8,6 +10,14 @@ import { inquiryUnread } from '../lib/community'
 import type { MemberRole } from '../lib/dashboard'
 
 export default function NotificationCenter() {
+  const { connected, account } = useBackendAccount()
+  if (connected) {
+    return account ? <ConnectedNotificationCenter key={account.id + ':' + account.activeRole} account={account} /> : null
+  }
+  return <DemoNotificationCenter />
+}
+
+function DemoNotificationCenter() {
   const { state, actor, dispatch } = useBooking()
   const { state: dashboard, dispatch: manage } = useDashboard()
   const enquiries = dashboard.inquiries.filter(item => (actor === 'customer' || item.provider === actor) && inquiryUnread(item, actor as MemberRole) > 0)

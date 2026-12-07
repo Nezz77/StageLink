@@ -111,7 +111,9 @@ function SupportForm({ account, onCancel, onCreated }: {
   </Panel>;
 }
 
-function SupportThread({ item, account, onUpdate }: { item: SupportCase; account: ApiAccount; onUpdate: (updated: SupportCase) => void }) {
+function SupportThread({ item, account, onUpdate, focusOnOpen }: {
+  item: SupportCase; account: ApiAccount; onUpdate: (updated: SupportCase) => void; focusOnOpen: boolean;
+}) {
   const [page, setPage] = useState<Page<SupportEntry> | null>(null);
   const [drafts, setDrafts] = useState({ reply: '', note: '' });
   const [reason, setReason] = useState('');
@@ -125,9 +127,11 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
   const write = useRef<AbortController | null>(null);
   const pendingRefresh = useRef(false);
   const attempt = useRef<{ key: string; signature: string } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const staff = Boolean(item.staff);
   const guard = useDraftGuard(Boolean(drafts.reply.trim() || drafts.note.trim() || reason.trim()),
     'Send the update before leaving, or discard the unsent text.');
+  useEffect(() => { if (focusOnOpen) heading.current?.focus(); }, [focusOnOpen]);
 
   function refreshLatest() {
     if (read.current || write.current) {
@@ -264,7 +268,7 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
       {item.assetIds.map((assetId, index) => <PrivateCaseAttachment key={assetId} assetId={assetId} label={'Attachment ' + (index + 1)} />)}
     </div>}
     <div className="mg-rule" />
-    <h3>{staff ? 'Case history' : 'Conversation & updates'}</h3>
+    <h3 ref={heading} tabIndex={focusOnOpen ? -1 : undefined}>{staff ? 'Case history' : 'Conversation & updates'}</h3>
     <p className="mg-muted">{live ? 'Live case updates' : 'Checking for case updates periodically'}</p>
     {loading && <p role="status">Loading case history…</p>}
     {page?.nextCursor && <button type="button" className="btn-ghost" disabled={busy || loading} onClick={() => void load(page.nextCursor!)}>Load earlier updates</button>}
@@ -308,7 +312,9 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
   </Panel>;
 }
 
-export default function ConnectedSupport({ account, onBookings }: { account: ApiAccount; onBookings?: () => void }) {
+export default function ConnectedSupport({ account, onBookings, initialCaseId }: {
+  account: ApiAccount; onBookings?: () => void; initialCaseId?: string;
+}) {
   const staff = account.activeRole === 'admin';
   const [page, setPage] = useState<Page<SupportCase> | null>(null);
   const [selected, setSelected] = useState<SupportCase | null>(null);
@@ -318,6 +324,10 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const active = useRef<AbortController | null>(null);
+  const targetRead = useRef<AbortController | null>(null);
+  const [targetError, setTargetError] = useState('');
+  const [targetLoading, setTargetLoading] = useState(Boolean(initialCaseId));
+  const focusCreatedCase = useRef<string | null>(null);
   async function load(cursor?: string) {
     if (!supportApi || active.current) return;
     const controller = new AbortController();
@@ -346,18 +356,46 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
     return () => { active.current?.abort(); active.current = null; };
   }, [account.id, filter, staff]);
 
+  useEffect(() => {
+    if (!initialCaseId || !supportApi) return;
+    const controller = new AbortController();
+    targetRead.current = controller;
+    setTargetLoading(true);
+    setTargetError('');
+    supportApi.detail(initialCaseId, controller.signal, staff).then(item => {
+      if (!controller.signal.aborted) setSelected(item);
+    }).catch(() => {
+      if (!controller.signal.aborted) setTargetError('The support case from this notification is unavailable.');
+    }).finally(() => {
+      if (targetRead.current === controller) { targetRead.current = null; setTargetLoading(false); }
+    });
+    return () => {
+      controller.abort();
+      if (targetRead.current === controller) targetRead.current = null;
+    };
+  }, [account.id, initialCaseId, staff]);
+
+  function cancelTargetRead() {
+    targetRead.current?.abort();
+    targetRead.current = null;
+    setTargetLoading(false);
+    setTargetError('');
+  }
+
   function update(item: SupportCase) {
     setSelected(previous => previous?.id === item.id && previous.revision <= item.revision ? item : previous);
     setPage(previous => previous && { ...previous, items: previous.items.flatMap(old =>
       old.id !== item.id || old.revision > item.revision ? [old] : !filter || item.status === filter ? [item] : []),
     });
   }
-  const rows = [...(page?.items ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const rows = unique([...(page?.items ?? []), ...(selected && selected.id === initialCaseId ? [selected] : [])])
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return <div className="mg-page">
     <div className="sl-intro"><div><h1>{staff ? 'Support' : 'Help & disputes'}</h1></div></div>
     {!staff && !creating && <div className="mg-actions">
       <button type="button" className="btn-primary" disabled={!account.emailVerified}
         onClick={() => requestDashboardNavigation(() => {
+          cancelTargetRead();
           active.current?.abort(); active.current = null; setLoading(false);
           setNotice(''); setCreating(true);
         })}>New support request</button>
@@ -366,6 +404,7 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
     {!staff && !account.emailVerified && <p>Verify your email to submit a case.</p>}
     <Notice>{notice}</Notice>
     {creating ? <SupportForm account={account} onCancel={() => setCreating(false)} onCreated={item => {
+      focusCreatedCase.current = item.id;
       setCreating(false);
       setSelected(item);
       setPage(previous => ({ items: unique([item, ...(previous?.items ?? [])]), nextCursor: previous?.nextCursor ?? null }));
@@ -374,21 +413,28 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
       <Panel title={staff ? 'Support queue' : 'Your support cases'}>
         {staff && <label className="mg-field">Case status<select value={filter} onChange={event => {
           const next = event.target.value as SupportStatus | '';
-          requestDashboardNavigation(() => { setSelected(null); setFilter(next); });
+          requestDashboardNavigation(() => { cancelTargetRead(); setSelected(null); setFilter(next); });
         }}><option value="">All cases</option><option value="open">Open</option><option value="resolved">Resolved</option></select></label>}
         <button className="btn-ghost" type="button" disabled={loading} onClick={() => void load()}>Refresh cases</button>
         {loading && <p role="status">Loading cases…</p>}
         <Notice error>{error}</Notice>
         {page && !rows.length && <Empty title="No support cases." />}
         <div className="mg-case-list">{rows.map(item => <button type="button" key={item.id} aria-pressed={item.id === selected?.id}
-          onClick={() => { if (selected?.id !== item.id) requestDashboardNavigation(() => setSelected(item)); }}>
+          ref={button => {
+            if (!button || focusCreatedCase.current !== item.id) return;
+            focusCreatedCase.current = null;
+            button.focus();
+          }}
+          onClick={() => {
+            if (selected?.id !== item.id) requestDashboardNavigation(() => { cancelTargetRead(); setSelected(item); });
+          }}>
           <Badge value={item.status}>{statusLabel[item.status]}</Badge><h3>{item.subject}</h3>
           <p>{dates.format(new Date(item.createdAt))}</p>
         </button>)}</div>
         {page?.nextCursor && <button className="btn-ghost" type="button" disabled={loading} onClick={() => void load(page.nextCursor!)}>Load more cases</button>}
       </Panel>
-      {selected ? <SupportThread key={selected.id} item={selected} account={account} onUpdate={update} /> :
-        <Panel><Empty title="Select a case to view its history." /></Panel>}
+      {selected ? <SupportThread key={selected.id} item={selected} account={account} onUpdate={update} focusOnOpen={selected.id === initialCaseId} /> :
+        <Panel>{targetLoading ? <p role="status">Opening support case…</p> : targetError ? <Notice error>{targetError}</Notice> : <Empty title="Select a case to view its history." />}</Panel>}
     </div>}
   </div>;
 }

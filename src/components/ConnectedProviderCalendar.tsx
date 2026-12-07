@@ -150,9 +150,11 @@ function DayActions({ date, formatter, calendar, items, loading, more, saving, i
   </>;
 }
 
-export default function ConnectedProviderCalendar({ accountId, view, onNavigate }: {
+export default function ConnectedProviderCalendar({ accountId, view, onNavigate, role, onOpenBooking }: {
   accountId: string; view: 'calendar' | 'availability'; onNavigate: (view: 'calendar' | 'availability') => void;
+  role?: 'customer' | 'artist' | 'renter'; onOpenBooking?: (id: string) => void;
 }) {
+  const customer = role === 'customer';
   const [calendar, setCalendar] = useState<ProviderCalendar | null>(null);
   const [month, setMonth] = useState('');
   const [day, setDay] = useState<string | null>(null);
@@ -164,7 +166,8 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
   const [hoursVersion, setHoursVersion] = useState(0);
   const active = useRef<AbortController | null>(null);
 
-  const formatter = useMemo(() => calendarFormatter(calendar?.timezone ?? 'Asia/Colombo'), [calendar?.timezone]);
+  const timezone = calendar?.timezone ?? 'Asia/Colombo';
+  const formatter = useMemo(() => calendarFormatter(timezone), [timezone]);
   const today = calendarLocalValue(formatter, Date.now()).date;
   const monthStart = (month || today.slice(0, 7)) + '-01';
   const first = calendarDate(monthStart);
@@ -177,7 +180,7 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
   const monthBookings = bookings?.from === windowStart && bookings.to === windowEnd ? bookings : null;
 
   useEffect(() => {
-    if (!providerCalendar) return;
+    if (customer || !providerCalendar) return;
     const controller = new AbortController();
     setError('');
     providerCalendar.load(controller.signal).then(value => {
@@ -186,10 +189,10 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
       setHoursVersion(current => current + 1);
     }).catch(issue => { if (!controller.signal.aborted) setError(fail(issue)); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, customer]);
 
   useEffect(() => {
-    if (!calendar || !connectedBookings || view !== 'calendar') return;
+    if ((!calendar && !customer) || !connectedBookings || view !== 'calendar') return;
     const controller = new AbortController();
     setBookings(previous => ({
       from: windowStart, to: windowEnd,
@@ -197,11 +200,15 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
       cursor: pageCursor ?? null, loading: true, error: '',
     }));
     const iso = (time: number) => new Date(time).toISOString();
-    connectedBookings.calendarPage(accountId, iso(windowStart), iso(windowEnd), pageCursor, controller.signal).then(page => {
+    const read = customer ? connectedBookings.customerCalendarPage : connectedBookings.calendarPage;
+    read(accountId, iso(windowStart), iso(windowEnd), pageCursor, controller.signal).then(page => {
       if (controller.signal.aborted) return;
       setBookings(previous => {
         const items = new Map((previous?.items ?? []).map(booking => [booking.id, booking]));
-        for (const item of page.items) items.set(item.id, item);
+        for (const item of page.items) {
+          if ((role === 'artist' && item.kind !== 'gig') || (role === 'renter' && item.kind !== 'rental')) continue;
+          items.set(item.id, item);
+        }
         return { from: windowStart, to: windowEnd, items: [...items.values()], cursor: page.nextCursor, loading: false, error: '' };
       });
     }).catch(issue => {
@@ -209,7 +216,7 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
       setBookings(previous => ({ from: windowStart, to: windowEnd, items: previous?.items ?? [], cursor: pageCursor ?? null, loading: false, error: fail(issue) }));
     });
     return () => controller.abort();
-  }, [accountId, attempt, calendar, pageCursor, view, windowStart, windowEnd]);
+  }, [accountId, attempt, calendar, customer, pageCursor, role, view, windowStart, windowEnd]);
 
   useEffect(() => () => { active.current?.abort(); }, []);
   useEffect(() => { setDay(null); setDayError(''); setPageCursor(undefined); }, [view]);
@@ -258,15 +265,16 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
   const monthLength = Math.round((Date.parse(next) - Date.parse(monthStart)) / 86_400_000);
   return <div className="mg-page">
     <header className="sl-intro"><div><h1>{view === 'calendar' ? 'Booking calendar' : 'Availability'}</h1>
-      <p>{view === 'calendar' ? 'See accepted and agreed bookings and block time across your listings.' : 'Set the regular hours used for new booking requests.'}</p></div>
-      <button className="btn-ghost" type="button" disabled={saving}
-        onClick={() => onNavigate(view === 'calendar' ? 'availability' : 'calendar')}>{view === 'calendar' ? 'Regular hours' : 'Open calendar'}</button></header>
+      <p>{customer ? 'See your booking dates and statuses.' : view === 'calendar' ? 'See accepted and agreed bookings and block time across your listings.' : 'Set the regular hours used for new booking requests.'}</p></div>
+      {!customer && <button className="btn-ghost" type="button" disabled={saving}
+        onClick={() => onNavigate(view === 'calendar' ? 'availability' : 'calendar')}>{view === 'calendar' ? 'Regular hours' : 'Open calendar'}</button>}</header>
     <Notice error>{error}</Notice>
     <Notice>{notice}</Notice>
-    {!calendar && (error ? <button className="btn-primary" type="button" onClick={reload}>Retry calendar</button> : <p role="status">Loading your calendar…</p>)}
+    {!customer && !calendar && (error ? <button className="btn-primary" type="button" onClick={reload}>Retry calendar</button> : <p role="status">Loading your calendar…</p>)}
+    {customer && !connectedBookings && <Notice error>StageLink could not connect to your booking calendar.</Notice>}
     {calendar && view === 'availability' && <CalendarHours key={hoursVersion} calendar={calendar} saving={saving} onReload={reload}
       onSave={(timezone, hours) => void write((api, current, signal) => api.saveHours(current, timezone, hours, signal), 'Regular hours saved.')} />}
-    {calendar && view === 'calendar' && <section className="pw-panel pw-calendar">
+    {(calendar || customer) && view === 'calendar' && <section className="pw-panel pw-calendar">
       <div className="pw-panel-heading">
         <div className="pw-actions">
           <button type="button" className="pw-icon" aria-label="Previous month" onClick={() => changeMonth(-1)}><ChevronLeft size={18} /></button>
@@ -275,8 +283,8 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
         </div>
         <button type="button" className="pw-text-button" onClick={() => selectMonth(today.slice(0, 7))}>Today</button>
       </div>
-      <p>Times in {calendar.timezone}</p>
-      {!calendar.configured && <Notice>Set regular hours to start blocking time.</Notice>}
+      <p>Times in {timezone}</p>
+      {calendar && !calendar.configured && <Notice>Set regular hours to start blocking time.</Notice>}
       {monthBookings?.error && <><Notice error>{monthBookings.error}</Notice><button type="button" className="btn-ghost" onClick={reload}>Reload calendar</button></>}
       {monthBookings?.loading && <p role="status">Loading bookings…</p>}
       <div className="pw-calendar-grid">
@@ -285,7 +293,7 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
         {Array.from({ length: monthLength }, (_, index) => {
           const date = addCivilDays(monthStart, index);
           const from = calendarDayStart(formatter, date), to = calendarDayStart(formatter, addCivilDays(date, 1));
-          const blocked = calendar.blocks.some(item => overlapsCalendarInterval(item, from, to));
+          const blocked = calendar?.blocks.some(item => overlapsCalendarInterval(item, from, to));
           const items = (monthBookings?.items ?? []).filter(item => overlapsCalendarInterval(item, from, to));
           return <button key={date} type="button" className={`pw-day ${blocked ? 'pw-day-blocked' : ''} ${date === today ? 'today' : ''}`}
             aria-label={shortDay.format(calendarDate(date)) + (blocked ? ', blocked time' : '') + (items.length ? ', ' + items.length + (items.length === 1 ? ' booking shown' : ' bookings shown') : '')}
@@ -310,5 +318,19 @@ export default function ConnectedProviderCalendar({ accountId, view, onNavigate 
       onSettings={() => onNavigate('availability')}
       onAdd={input => void write((api, current, signal) => api.addBlock(current, input, signal), 'Blocked period saved.')}
       onRemove={id => void write((api, current, signal) => api.removeBlock(current, id, signal), 'Blocked period removed.')} />}
+    {day && customer && <Modal title={shortDay.format(calendarDate(day))} onClose={() => setDay(null)}>
+      <div className="sl-calendar-dialog">
+        {dayBookings(day).map(item => <article key={item.id} className="sl-calendar-block">
+          <div><strong>{item.title}</strong><Badge value={item.state}>{bookingStatus[item.state]}</Badge></div>
+          {onOpenBooking && <button className="btn-ghost" type="button"
+            aria-label={'View booking · ' + item.title} onClick={() => { setDay(null); onOpenBooking(item.id); }}>View booking</button>}
+        </article>)}
+        {monthBookings?.loading && <p role="status">Checking the latest bookings…</p>}
+        {monthBookings?.error && <Notice error>{monthBookings.error}</Notice>}
+        {monthBookings?.cursor && <p>More bookings are available on the month view.</p>}
+        {monthBookings && !monthBookings.error && !monthBookings.loading && !monthBookings.cursor &&
+          !dayBookings(day).length && <p>No bookings on this date.</p>}
+      </div>
+    </Modal>}
   </div>;
 }

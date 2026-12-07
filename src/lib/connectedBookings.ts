@@ -81,6 +81,15 @@ function booking(value: unknown): BookingSummary {
 }
 
 export function makeConnectedBookings(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
+  async function datedPage(path: 'me/bookings' | 'me/calendar', from: string, to: string, cursor: string | undefined, signal: AbortSignal) {
+    const row = apiObject(await request(path, { query: { from, to, cursor }, signal }));
+    if (!Array.isArray(row.items) || row.items.length > 30 ||
+        (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();
+    const items = row.items.map(booking);
+    if (items.some(item => Date.parse(item.startsAt) >= Date.parse(to) || Date.parse(item.endsAt) <= Date.parse(from)) ||
+        new Set(items.map(item => item.id)).size !== items.length) throw invalid();
+    return { items, nextCursor: row.nextCursor };
+  }
   return {
     async detail(id: string, signal: AbortSignal): Promise<BookingSummary> {
       if (!isId(id)) throw invalid();
@@ -94,14 +103,14 @@ export function makeConnectedBookings(request: (path: string, options?: ApiReque
       return { items: row.items.map(booking), nextCursor: row.nextCursor };
     },
     async calendarPage(providerId: string, from: string, to: string, cursor: string | undefined, signal: AbortSignal) {
-      const row = apiObject(await request('me/calendar', { query: { from, to, cursor }, signal }));
-      if (!Array.isArray(row.items) || row.items.length > 30 ||
-          (row.nextCursor !== null && (!isId(row.nextCursor) || row.nextCursor === cursor))) throw invalid();
-      const items = row.items.map(booking);
-      if (items.some(item => item.providerId !== providerId || (item.state !== 'agreed' && item.state !== 'accepted') ||
-          Date.parse(item.startsAt) >= Date.parse(to) || Date.parse(item.endsAt) <= Date.parse(from)) ||
-          new Set(items.map(item => item.id)).size !== items.length) throw invalid();
-      return { items, nextCursor: row.nextCursor };
+      const page = await datedPage('me/calendar', from, to, cursor, signal);
+      if (page.items.some(item => item.providerId !== providerId || (item.state !== 'agreed' && item.state !== 'accepted'))) throw invalid();
+      return page;
+    },
+    async customerCalendarPage(accountId: string, from: string, to: string, cursor: string | undefined, signal: AbortSignal) {
+      const page = await datedPage('me/bookings', from, to, cursor, signal);
+      if (page.items.some(item => item.customerId !== accountId && item.providerId !== accountId)) throw invalid();
+      return { ...page, items: page.items.filter(item => item.customerId === accountId) };
     },
     async decide(item: BookingSummary, providerId: string, decision: ProviderDecision, note: string, signal: AbortSignal) {
       const reason = note.trim();
