@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 import { ApiError } from '../lib/apiTransport';
+import { keepTabInDialog } from '../lib/dialogFocus';
 import ConnectedAccountRecovery from './ConnectedAccountRecovery';
 import AccountRecovery from './AccountRecovery';
 import { Icon } from './Icons';
@@ -44,6 +45,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
   const [error, setError] = useState(''), [status, setStatus] = useState('');
   const alive = useRef(true);
   const dialog = useRef<HTMLDivElement>(null);
+  const recoveryOpener = useRef<HTMLAnchorElement | null>(null);
   const closeAction = useRef(onClose); closeAction.current = onClose;
   const [recovery, setRecovery] = useState(false);
   const isInitiallySignUp = initialMode.startsWith('register');
@@ -65,17 +67,31 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
 
   useEffect(() => {
     alive.current = true;
-    const frame = requestAnimationFrame(() => { setMounted(true); [...dialog.current?.querySelectorAll<HTMLInputElement>('input:not([disabled])') ?? []].find(node => !node.closest('[inert]') && node.getClientRects().length > 0)?.focus(); });
+    const frame = requestAnimationFrame(() => setMounted(true));
+    const delayedFrame = window.setTimeout(() => setMounted(true), 50);
+    return () => {
+      alive.current = false;
+      cancelAnimationFrame(frame);
+      window.clearTimeout(delayedFrame);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!mounted || recovery) return;
+    const opener = recoveryOpener.current;
+    recoveryOpener.current = null;
+    const firstInput = [...dialog.current?.querySelectorAll<HTMLInputElement>('input:not([disabled])') ?? []]
+      .find(node => !node.closest('[inert]') && node.getClientRects().length > 0);
+    (opener?.isConnected ? opener : firstInput)?.focus({ preventScroll: true });
+  }, [mounted, recovery, rightPanelActive]);
+
+  useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !recovery) { event.stopPropagation(); closeAction.current(); }
-      if (event.key !== 'Tab' || recovery || !dialog.current) return;
-      const focusable = [...dialog.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), [tabindex="0"]')].filter(node => !node.closest('[inert]') && node.getClientRects().length > 0);
-      const first = focusable[0], last = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      if (!recovery && dialog.current) keepTabInDialog(event, dialog.current);
     };
     document.addEventListener('keydown', key);
-    return () => { alive.current = false; cancelAnimationFrame(frame); document.removeEventListener('keydown', key); };
+    return () => document.removeEventListener('keydown', key);
   }, [recovery]);
 
   const report = (issue: unknown) => issue instanceof ApiError ? issue.message : 'Account access is unavailable. Try again.';
@@ -113,7 +129,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
   };
 
   const solidBtnStyle: React.CSSProperties = {
-    background: 'linear-gradient(135deg, #7c3aed, #a78bfa)',
+    background: backend.connected ? 'var(--color-violet)' : 'linear-gradient(135deg, #7c3aed, #a78bfa)',
     color: '#fff',
     border: 'none',
     borderRadius: 20,
@@ -145,7 +161,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
     <>
     {recovery && (backend.connected ? <ConnectedAccountRecovery initialEmail={loginEmail} onClose={() => setRecovery(false)} /> : <AccountRecovery initialEmail={loginEmail} onClose={() => setRecovery(false)} />)}
     <div
-      ref={dialog} role="dialog" inert={recovery} aria-hidden={recovery || undefined} aria-modal="true" aria-label={rightPanelActive ? 'Create account' : 'Sign in'}
+      ref={dialog} role="dialog" aria-modal={!recovery} inert={recovery} aria-hidden={recovery} aria-label={rightPanelActive ? 'Create account' : 'Sign in'}
       className="fixed inset-0 z-50 flex items-center justify-center sl-auth-backdrop"
       style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(10px)' }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
@@ -230,7 +246,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
               ))}
             </div>
 
-            <span style={{ fontSize: 12, color: '#64748b', marginBottom: 16 }}>
+            <span style={{ fontSize: 12, color: backend.connected ? '#94a3b8' : '#64748b', marginBottom: 16 }}>
               {backend.connected ? 'Use your email and password' : 'or use your account'}
             </span>
 
@@ -259,7 +275,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
 
             <a
               href="#"
-              onClick={e => { e.preventDefault(); setRecovery(true); }}
+              onClick={e => { e.preventDefault(); recoveryOpener.current = e.currentTarget; setRecovery(true); }}
               style={{
                 fontSize: 12,
                 color: '#a78bfa',
@@ -328,7 +344,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
               ))}
             </div>
 
-            <span style={{ fontSize: 12, color: '#64748b', marginBottom: 14 }}>
+            <span style={{ fontSize: 12, color: backend.connected ? '#94a3b8' : '#64748b', marginBottom: 14 }}>
               {backend.connected ? 'Create your StageLink account' : 'or use your email for registration'}
             </span>
 
@@ -390,7 +406,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
                     background: signupRole === r.value
                       ? 'rgba(124,58,237,0.15)'
                       : 'transparent',
-                    color: signupRole === r.value ? '#a78bfa' : '#64748b',
+                    color: signupRole === r.value ? '#a78bfa' : backend.connected ? '#94a3b8' : '#64748b',
                   }}
                 >
                   {r.label}
@@ -452,7 +468,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
             }}
           >
             {/* LEFT OVERLAY PANEL — "Welcome Back!" */}
-            <div
+            <div inert={!rightPanelActive} aria-hidden={!rightPanelActive}
               style={{
                 width: '50%',
                 height: '100%',
@@ -503,7 +519,7 @@ export default function AuthModal({ initialMode, onClose, onSuccess }: AuthModal
             </div>
 
             {/* RIGHT OVERLAY PANEL — "Hey There!" */}
-            <div
+            <div inert={rightPanelActive} aria-hidden={rightPanelActive}
               style={{
                 width: '50%',
                 height: '100%',

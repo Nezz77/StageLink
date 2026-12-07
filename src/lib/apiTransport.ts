@@ -10,7 +10,12 @@ export function parseApiOrigin(raw: string | undefined) {
 
 const requestedOrigin = import.meta.env?.VITE_STAGELINK_API_ORIGIN;
 export const apiConnectionRequested = typeof requestedOrigin === 'string' && requestedOrigin.length > 0;
-export const configuredApiOrigin = parseApiOrigin(requestedOrigin);
+
+export function resolveApiOrigin(configured: string | undefined, browserOrigin: string | undefined) {
+  return parseApiOrigin(configured === 'same-origin' ? browserOrigin : configured);
+}
+
+export const configuredApiOrigin = resolveApiOrigin(requestedOrigin, globalThis.location?.origin);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -23,10 +28,12 @@ export class ApiError extends Error {
 export type ApiRequest = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  binary?: ArrayBuffer;
   query?: Record<string, string | number | boolean | undefined>;
   accessToken?: string;
   csrfToken?: string;
   signal?: AbortSignal;
+  accept?: 'pdf';
 };
 const reference = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(value) ? value : null;
 export function apiObject(value: unknown): Record<string, unknown> {
@@ -34,7 +41,35 @@ export function apiObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch, credentials: 'include' | 'omit' = 'include') {
+async function readPdf(response: Response, requestId: string | null) {
+  const maxBytes = 1024 * 1024;
+  const invalid = () => new ApiError(response.status, 'INVALID_API_RESPONSE', 'StageLink returned an unexpected PDF response.', requestId);
+  if (response.status !== 200 || response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'application/pdf' ||
+    !response.body || Number(response.headers.get('Content-Length')) > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw invalid();
+  }
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(maxBytes);
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (size + value.length > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw invalid();
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+  } catch { throw invalid(); }
+  finally { reader.releaseLock(); }
+  if (size < 8 || new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') throw invalid();
+  return new Blob([bytes.slice(0, size)], { type: 'application/pdf' });
+}
+
+export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch, credentials: RequestCredentials = 'include') {
   const origin = parseApiOrigin(rawOrigin);
   if (!origin) throw new Error('Configure an HTTPS StageLink API origin, or a loopback development origin.');
   return {
@@ -46,23 +81,29 @@ export function createApiTransport(rawOrigin: string, send: typeof fetch = fetch
       const method = options.method ?? 'GET';
       const writes = method !== 'GET';
       if (!writes && options.body !== undefined) throw new Error('GET requests cannot have a body.');
-      const headers = new Headers({ Accept: 'application/json' });
+      if (options.binary && (method !== 'PUT' || options.body !== undefined || !/^assets\/[a-f0-9-]{36}\/content$/i.test(path))) {
+        throw new Error('Binary writes require a StageLink upload endpoint.');
+      }
+      if (writes && options.accept === 'pdf') throw new Error('PDF downloads must use GET.');
+      const headers = new Headers({ Accept: options.accept === 'pdf' ? 'application/pdf, application/json' : 'application/json' });
       if (options.accessToken) headers.set('Authorization', 'Bearer ' + options.accessToken);
       if (writes) {
-        headers.set('Content-Type', 'application/json');
+        headers.set('Content-Type', options.binary ? 'application/octet-stream' : 'application/json');
         if (options.csrfToken) headers.set('X-CSRF-Token', options.csrfToken);
       }
       let response: Response;
       try {
+        const timeout = AbortSignal.timeout(options.binary ? 35_000 : 15_000);
         response = await send(url, {
           method, headers, credentials, redirect: 'error', cache: 'no-store',
-          signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
-          ...(writes ? { body: JSON.stringify(options.body ?? {}) } : {}),
+          signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+          ...(writes ? { body: options.binary ?? JSON.stringify(options.body ?? {}) } : {}),
         });
       } catch {
         throw new ApiError(0, options.signal?.aborted ? 'REQUEST_ABORTED' : 'API_UNAVAILABLE', options.signal?.aborted ? 'The request was cancelled.' : 'StageLink could not be reached. Try again.');
       }
       const requestId = reference(response.headers.get('X-Request-ID'));
+      if (options.accept === 'pdf' && response.ok) return readPdf(response, requestId);
       let value: unknown = null;
       if (response.status !== 204) {
         const isJson = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() === 'application/json';

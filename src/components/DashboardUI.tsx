@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Inbox, Search, X } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
+import { keepTabInDialog } from '../lib/dialogFocus';
 import '../management.css';
 
 export function requestDashboardNavigation(run: () => void) {
   if (window.dispatchEvent(new CustomEvent('stagelink:before-navigation', { detail: run, cancelable: true }))) run();
 }
-export function useDraftGuard(dirty: boolean) {
+export function useDraftGuard(dirty: boolean, message = 'Your latest edits are not saved. Go back to save them or use Save for later before leaving.') {
   const [pending, setPending] = useState<{ run: () => void } | null>(null);
   useEffect(() => {
     if (!dirty) return;
@@ -16,7 +17,7 @@ export function useDraftGuard(dirty: boolean) {
     window.addEventListener('beforeunload', unload);
     return () => { window.removeEventListener('stagelink:before-navigation', guard); window.removeEventListener('beforeunload', unload); };
   }, [dirty]);
-  return pending && <ConfirmDialog title="Leave without saving?" confirm="Discard changes" onClose={() => setPending(null)} onConfirm={() => { const run = pending.run; setPending(null); run(); }}>Your latest edits are not saved. Go back to save them or use Save for later before leaving.</ConfirmDialog>;
+  return pending && <ConfirmDialog title="Leave without saving?" confirm="Discard changes" onClose={() => setPending(null)} onConfirm={() => { const run = pending.run; setPending(null); run(); }}>{message}</ConfirmDialog>;
 }
 export function Panel({ title, eyebrow, children, action, className = '' }: { title?: string; eyebrow?: string; children: ReactNode; action?: ReactNode; className?: string }) {
   return <section className={`mg-panel ${className}`}>
@@ -35,11 +36,15 @@ export function Stats({ values }: { values: { label: string; value: string | num
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null); const id = useId();
   useEffect(() => { const trigger = document.activeElement as HTMLElement; const dialog = ref.current!; dialog.showModal(); return () => { dialog.close(); trigger?.focus(); }; }, []);
-  return <dialog ref={ref} className="mg-modal" aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }}><header><h2 id={id}>{title}</h2><button className="mg-icon" aria-label="Close panel" onClick={onClose}><X size={18} /></button></header><div className="mg-modal-body">{children}</div></dialog>;
+  return <dialog ref={ref} className="mg-modal" aria-labelledby={id} onKeyDown={event => keepTabInDialog(event, event.currentTarget)} onCancel={event => { event.preventDefault(); onClose(); }}><header><h2 id={id}>{title}</h2><button className="mg-icon" aria-label="Close panel" onClick={onClose}><X size={18} /></button></header><div className="mg-modal-body">{children}</div></dialog>;
 }
 export function BackButton({ onClick, children = 'Back' }: { onClick: () => void; children?: ReactNode }) { return <button className="mg-back" onClick={onClick}><ArrowLeft size={15} />{children}</button>; }
 export function downloadCSV(name: string, rows: (string | number)[][]) {
-  const csv = rows.map(row => row.map(value => `"${String(value).replace(/^[=+@\-]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const csv = rows.map(row => row.map(value => {
+    const text = String(value);
+    const safe = /^-\d+(?:\.\d+)?$/.test(text) ? text : text.replace(/^[=+@\-]/, "'$&");
+    return '"' + safe.replace(/"/g, '""') + '"';
+  }).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

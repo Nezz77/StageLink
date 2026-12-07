@@ -2,12 +2,28 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ApiError, createApiTransport, parseApiOrigin } from '../src/lib/apiTransport.ts';
 import { createApiSession } from '../src/lib/apiSession.ts';
+import { createMarketplaceApi } from '../src/lib/connectedMarketplace.ts';
 
 const origin = 'https://api.example.test';
 const user = { id: '00000000-0000-4000-8000-000000000001', email: 'member@stagelink.test', displayName: 'Synthetic member', roles: ['customer', 'artist'], activeRole: 'customer', emailVerified: true, createdAt: '2026-11-21T00:00:00.000Z' };
 const saved = { accessToken: 'fixture.access.signature', csrfToken: 'c'.repeat(43), user };
 const json = value => Response.json(value);
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('catalog requests send browser credentials only to their own origin', async () => {
+  const requests = [];
+  const marketplace = createMarketplaceApi(origin, () => assert.fail('Catalog reads need no StageLink access token'), async (url, init) => {
+    requests.push([url.pathname, init.credentials, new Headers(init.headers).get('Authorization')]);
+    return json({ items: [], nextCursor: null });
+  });
+  const signal = new AbortController().signal;
+  await marketplace.browse('gig', '', undefined, signal);
+  await marketplace.browse('rental', '', undefined, signal);
+  assert.deepEqual(requests, [
+    ['/api/v1/listings', 'same-origin', null],
+    ['/api/v1/rentals', 'same-origin', null],
+  ]);
+});
 
 test('shared API transport confines credentials to a canonical trusted API origin and safe paths', async () => {
   for (const value of ['https://u:p@api.example.test', origin + '?token=secret', origin + '/api', 'http://example.test', 'file:///tmp/test']) assert.equal(parseApiOrigin(value), null);

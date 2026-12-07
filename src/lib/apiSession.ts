@@ -1,4 +1,7 @@
 import { ApiError, apiObject, configuredApiOrigin, createApiTransport, type ApiRequest } from './apiTransport.ts';
+import { parseMemberProfile, memberProfileBody, type MemberProfileInput } from './memberProfile.ts';
+import { parseProviderProfile, parseProviderSubmissions, type ProviderInput, type ProviderKind } from './providerProfile.ts';
+import { parsePayoutDestination, parsePayoutSubmissions, type PayoutDestinationInput } from './payoutDestination.ts';
 
 export type AccountRole = 'customer' | 'artist' | 'renter' | 'admin';
 export type ApiAccount = {
@@ -43,8 +46,8 @@ export function createApiSession(rawOrigin: string, send: typeof fetch = fetch) 
   let refreshFlight: Promise<ApiSession | null> | null = null;
   let cookieQueue: Promise<unknown> = Promise.resolve();
   const channel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('stagelink-account:' + api.origin) : null;
-  function announceChange() {
-    try { channel?.postMessage({ kind: 'changed' }); } catch { /* Session commands also work without tab notifications. */ }
+  function announceChange(kind: 'changed' | 'signed-out' = 'changed') {
+    try { channel?.postMessage({ kind }); } catch { /* Session commands also work without tab notifications. */ }
   }
   function enqueue<T>(action: () => Promise<T>): Promise<T> {
     const result = cookieQueue.then(async () => {
@@ -100,13 +103,15 @@ export function createApiSession(rawOrigin: string, send: typeof fetch = fetch) 
     }
   }
   channel?.addEventListener('message', event => {
-    if (event.data?.kind === 'changed') {
+    if (event.data?.kind === 'signed-out') clear();
+    else if (event.data?.kind === 'changed') {
       clear();
       void refreshSession().catch(() => {});
     }
   });
   return {
     origin: api.origin,
+    request: authenticated,
     snapshot: () => current ? copy(current) : null,
     dispose() { listeners.clear(); channel?.close(); clear(); },
     subscribe(listener: (value: ApiAccount | null) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -120,9 +125,56 @@ export function createApiSession(rawOrigin: string, send: typeof fetch = fetch) 
     },
     restoreSession: () => current ? Promise.resolve(copy(current)) : refreshSession(),
     refreshSession,
+    async memberProfile(signal?: AbortSignal) {
+      return parseMemberProfile(await authenticated('me/profile', { signal }));
+    },
+    async saveMemberProfile(input: MemberProfileInput, signal?: AbortSignal) {
+      return parseMemberProfile(await authenticated('me/profile', {
+        method: 'PUT', body: memberProfileBody(input), signal,
+      }));
+    },
+    async providerProfile(kind: ProviderKind, signal?: AbortSignal) {
+      return parseProviderProfile(await authenticated(`me/providers/${kind}`, { signal }), kind);
+    },
+    async saveProviderProfile(kind: ProviderKind, input: ProviderInput, signal?: AbortSignal) {
+      return parseProviderProfile(await authenticated(`me/providers/${kind}`, {
+        method: 'PUT', body: input, signal,
+      }), kind);
+    },
+    async submitProviderProfile(kind: ProviderKind, revision: number, signal?: AbortSignal) {
+      return parseProviderProfile(await authenticated(`me/providers/${kind}/submit`, {
+        method: 'POST', body: { revision }, signal,
+      }), kind);
+    },
+    async pendingProviderProfiles(signal?: AbortSignal) {
+      return parseProviderSubmissions(await authenticated('admin/onboarding', { signal }));
+    },
+    async payoutDestination(signal?: AbortSignal) {
+      return parsePayoutDestination(await authenticated('me/payout-destination', { signal }));
+    },
+    async savePayoutDestination(input: PayoutDestinationInput, signal?: AbortSignal) {
+      return parsePayoutDestination(await authenticated('me/payout-destination', { method: 'PUT', body: input, signal }));
+    },
+    async pendingPayoutDestinations(signal?: AbortSignal) {
+      return parsePayoutSubmissions(await authenticated('admin/onboarding', { signal }));
+    },
+    async reviewPayoutDestination(userId: string, decision: { revision: number; approved: boolean; reason: string }, signal?: AbortSignal) {
+      const { message } = apiObject(await authenticated(`admin/payout-destinations/${userId}/decision`, {
+        method: 'POST', body: decision, signal,
+      }));
+      if (typeof message !== 'string' || !message || message.length > 500) throw invalid();
+      return message;
+    },
+    async reviewProviderProfile(userId: string, kind: ProviderKind, decision: { revision: number; approved: boolean; reason: string }, signal?: AbortSignal) {
+      const { message } = apiObject(await authenticated(`admin/providers/${userId}/${kind}/decision`, {
+        method: 'POST', body: decision, signal,
+      }));
+      if (typeof message !== 'string' || !message || message.length > 500) throw invalid();
+      return message;
+    },
     async signOut() {
       const previous = current ? copy(current) : null;
-      clear();
+      clear(); announceChange('signed-out');
       return enqueue(async () => {
         try {
           const token = csrf(apiObject(await api.request('auth/csrf')).csrfToken);
@@ -177,7 +229,7 @@ export function createApiSession(rawOrigin: string, send: typeof fetch = fetch) 
     },
     async confirmEmailChange(token: string) {
       const result = apiObject(await api.request('auth/email-change/confirm', { method: 'POST', body: { token } }));
-      clear(); announceChange(); return result;
+      clear(); announceChange('signed-out'); return result;
     },
     async requestPasswordReset(email: string) {
       return apiObject(await api.request('auth/password-reset', { method: 'POST', body: { email } }));
@@ -190,7 +242,7 @@ export function createApiSession(rawOrigin: string, send: typeof fetch = fetch) 
     },
     async completePasswordReset(grant: string, password: string) {
       const result = apiObject(await api.request('auth/password-reset/complete', { method: 'POST', body: { grant, password } }));
-      clear(); announceChange(); return result;
+      clear(); announceChange('signed-out'); return result;
     },
     async register(input: { displayName: string; email: string; password: string; role: Exclude<AccountRole, 'admin'> }) {
       const reply = apiObject(await api.request('auth/register', { method: 'POST', body: input }));

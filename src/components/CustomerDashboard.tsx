@@ -7,6 +7,7 @@ import { money } from '../lib/booking';
 import { serviceIdFor } from '../lib/catalog';
 import { useBooking } from '../lib/BookingContext';
 import CasePortal from './CasePortal';
+import ConnectedSupport from './ConnectedSupport';
 import RentEquipmentPage from './RentEquipmentPage';
 import { Icon } from './Icons';
 import { useDashboard } from '../lib/DashboardContext';
@@ -15,8 +16,14 @@ import { requestDashboardNavigation } from './DashboardUI';
 import DashboardShell, { DashboardIntro, GlassSurface } from './DashboardShell';
 import BrowseArtistsPage from './BrowseArtistsPage';
 import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
+import ConnectedMarketplace from './ConnectedMarketplace';
+import ConnectedBookings from './ConnectedBookings';
+import ConnectedCustomerPaymentHistory from './ConnectedCustomerPaymentHistory';
+import { useBackendAccount } from '../lib/BackendAccountContext';
+import { checkoutReturnOrder } from '../lib/connectedBookingPayments';
+import type { Enquiry } from '../lib/connectedEnquiries';
 
-type CustomerTab = 'home' | 'saved' | 'booking' | 'profile' | 'browse' | 'equipment' | 'support';
+type CustomerTab = 'home' | 'saved' | 'booking' | 'payments' | 'profile' | 'browse' | 'equipment' | 'support';
 type SpotlightListing = {
   id: string;
   name: string;
@@ -37,11 +44,32 @@ const navItems = [
   { id: 'support', label: 'Help & disputes', icon: LifeBuoy },
 ];
 
-export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPayments, onGoToLanding, roleControl }: { roleControl?: ReactNode; onOpenChat?: () => void, onOpenPayments?: () => void, onOpenBooking?: () => void, onGoToLanding?: () => void }) {
-  const [activeTab, setActiveTab] = useState<CustomerTab>('home');
+export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBooking, onOpenPayments, onGoToLanding, roleControl, initialTab = 'home', initialSupportCaseId }: {
+  roleControl?: ReactNode;
+  onOpenChat?: () => void;
+  onOpenEnquiry?: (thread: Enquiry) => void;
+  onOpenPayments?: () => void;
+  onOpenBooking?: () => void;
+  onGoToLanding?: () => void;
+  initialTab?: CustomerTab;
+  initialSupportCaseId?: string;
+}) {
+  const backend = useBackendAccount();
+  const [paymentReturnId, setPaymentReturnId] = useState(() => backend.connected ? checkoutReturnOrder(window.location.search) : null);
+  const [activeTab, setActiveTab] = useState<CustomerTab>(() => initialSupportCaseId ? 'support' : paymentReturnId ? 'booking' : initialTab);
+  const [supportCaseId, setSupportCaseId] = useState(initialSupportCaseId);
   const [collection, setCollection] = useState<CollectionListing | null>(null);
   const { state: dashboard, dispatch } = useDashboard();
   const { state: bookings } = useBooking();
+  function dismissPaymentReturn() {
+    setPaymentReturnId(null);
+    if (checkoutReturnOrder(window.location.search) !== paymentReturnId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('paymentOrder');
+    window.history.replaceState(window.history.state, '', url.href);
+  }
+  const marketplaceView = activeTab === 'saved' ? 'saved' : activeTab === 'equipment' ? 'rental'
+    : activeTab === 'home' || activeTab === 'browse' ? 'gig' : null;
   const savedIds = dashboard.savedListings;
   const recommendedArtists = collectionsFor(dashboard, 'artist').map((collection, index) => {
     const item = dashboard.listings.find(item => item.id === collection.catalogId)!;
@@ -67,7 +95,13 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
   });
   const trendingArtists = recommendedArtists;
   const openCollection = (listing: CollectionListing) => { setCollection(listing); setActiveTab(listing.type === 'artist' ? 'browse' : 'equipment'); };
-  const navigate = (tab: string) => requestDashboardNavigation(() => { if (tab === 'booking') onOpenBooking?.(); else if (tab === 'payments') onOpenPayments?.(); else if (tab === 'messages') onOpenChat?.(); else { setActiveTab(tab as CustomerTab); setCollection(null); } });
+  const navigate = (tab: string) => requestDashboardNavigation(() => {
+    if (tab !== 'support') setSupportCaseId(undefined);
+    if (tab === 'booking' && !backend.connected) onOpenBooking?.();
+    else if (tab === 'payments' && !backend.connected) onOpenPayments?.();
+    else if (tab === 'messages') onOpenChat?.();
+    else { setActiveTab(tab as CustomerTab); setCollection(null); }
+  });
   const toggleSaved = (id: string) => dispatch({ type: 'save_listing', id });
   const spotlightCard = (artist: SpotlightListing, index: number) => (
     <article className="card sl-talent-card" key={artist.id}>
@@ -84,8 +118,19 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
     </article>
   );
 
-  return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
-    <div key={activeTab} className="animate-slide-up">
+  const connectedBooking = backend.connected && activeTab === 'booking' && backend.account;
+  const connectedPaymentHistory = backend.connected && activeTab === 'payments' && backend.account;
+  const connectedSupport = backend.connected && activeTab === 'support' && backend.account;
+  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking || connectedPaymentHistory || connectedSupport));
+  return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedContent}
+    onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
+    {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')}
+      paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
+    : connectedPaymentHistory ? <ConnectedCustomerPaymentHistory key={connectedPaymentHistory.id} onBookings={() => navigate('booking')} />
+    : connectedSupport ? <ConnectedSupport key={connectedSupport.id} account={connectedSupport} initialCaseId={supportCaseId} onBookings={() => navigate('booking')} />
+    : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView}
+      onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} onOpenEnquiry={onOpenEnquiry} />
+    : <div key={activeTab} className="animate-slide-up">
       {activeTab === 'home' && <>
         <DashboardIntro eyebrow="YOUR BACKSTAGE PASS" title="Good evening," emphasis={`${dashboard.profiles.customer.name.split(' ')[0]}.`} description="A little inspiration. A little planning. An unforgettable night." action={<button className="btn-ghost sl-action" onClick={onOpenBooking}><Icon.Calendar className="w-4 h-4" /> My bookings</button>} />
         <section className="sl-discovery-hero" aria-label="Discover your next performer">
@@ -101,6 +146,6 @@ export default function CustomerDashboard({ onOpenChat, onOpenBooking, onOpenPay
       {activeTab === 'equipment' && <><button className="btn-ghost sl-collection-back mb-6" onClick={() => navigate('home')}>← Back to Discover</button>{collection ? <CollectionDetailPage listing={collection} onBack={() => setCollection(null)} /> : <RentEquipmentPage onOpenCollection={setCollection} />}</>}
       {activeTab === 'profile' && <MemberProfile />}
       {activeTab === 'browse' && <><button className="btn-ghost sl-collection-back mb-6" onClick={() => navigate('home')}>← Back to Discover</button>{collection ? <CollectionDetailPage listing={collection} onBack={() => setCollection(null)} /> : <BrowseArtistsPage onOpenCollection={setCollection} />}</>}
-    </div>
+    </div>}
   </DashboardShell>;
 }

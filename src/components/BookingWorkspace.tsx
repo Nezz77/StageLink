@@ -72,6 +72,10 @@ import {
   type Status,
 } from "../lib/pipeline"
 import MessagesCenter from "./MessagesCenter"
+import ConnectedBookingWorkspace from "./ConnectedBookingWorkspace"
+import { requestDashboardNavigation } from "./DashboardUI"
+import { useBackendAccount } from "../lib/BackendAccountContext"
+import type { Enquiry } from "../lib/connectedEnquiries"
 import { InstallmentHistory, OvertimePanel, PaymentChoice, SettlementSummary } from "./BookingSettlement"
 import "../pipeline.css"
 
@@ -1008,7 +1012,27 @@ function PaymentDetails({
   )
 }
 
-export default function BookingWorkspace({
+type WorkspaceProps = {
+  initialSection?: WorkspaceSection
+  initialBookingId?: string
+  initialServiceId?: string
+  initialPackageChoice?: PackageChoice
+  initialInquiryId?: string
+  initialEnquiry?: Enquiry
+  roleControl?: ReactNode
+  onBack: () => void
+  onGoToLanding: () => void
+}
+
+export default function BookingWorkspace(props: WorkspaceProps) {
+  const { connected, account } = useBackendAccount()
+  if (!connected) return <DemoBookingWorkspace {...props} />
+  if (!account || account.activeRole === 'admin') return <Notice error>Sign in with a member account to open your bookings.</Notice>
+  return <ConnectedBookingWorkspace {...props} key={account.id + ':' + account.activeRole}
+    account={account} role={account.activeRole} />
+}
+
+function DemoBookingWorkspace({
   initialSection = "bookings",
   initialBookingId,
   initialServiceId,
@@ -1017,16 +1041,7 @@ export default function BookingWorkspace({
   onBack,
   onGoToLanding,
   roleControl,
-}: {
-  initialSection?: WorkspaceSection
-  initialBookingId?: string
-  initialServiceId?: string
-  initialPackageChoice?: PackageChoice
-  initialInquiryId?: string
-  roleControl?: ReactNode
-  onBack: () => void
-  onGoToLanding: () => void
-}) {
+}: WorkspaceProps) {
   const { actor, state, dispatch, options, getBooking } = useBooking()
   const [section, setSection] = useState<WorkspaceSection>(initialSection)
   const [screen, setScreen] = useState<Screen>(() => initialServiceId ? { kind: "form", form: { ...blankForm(), ...initialPackageChoice, serviceId: initialServiceId, quantity: "1", end: packageSnapshot(serviceFor(initialServiceId, options.catalog), initialPackageChoice ?? {}) ? packageEnd("19:00", packageSnapshot(serviceFor(initialServiceId, options.catalog), initialPackageChoice ?? {})!.durationMinutes) : "22:00" } } : initialBookingId && initialSection !== "chat"
@@ -1059,7 +1074,7 @@ export default function BookingWorkspace({
   const requestNavigation = (run: () => void) => {
     if (screen.kind === "form" || screen.kind === "review")
       setFormGuard({ run })
-    else run()
+    else requestDashboardNavigation(run)
   }
   const role = actor === "artist" || actor === "renter" ? actor : "customer"
   const bookings = state.bookings.filter((record) => visibleTo(record, actor))
