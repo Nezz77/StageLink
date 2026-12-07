@@ -44,7 +44,7 @@ const navItems = [
   { id: 'support', label: 'Help & disputes', icon: LifeBuoy },
 ];
 
-export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBooking, onOpenPayments, onGoToLanding, roleControl, initialTab = 'home' }: {
+export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBooking, onOpenPayments, onGoToLanding, roleControl, initialTab = 'home', initialSupportCaseId }: {
   roleControl?: ReactNode;
   onOpenChat?: () => void;
   onOpenEnquiry?: (thread: Enquiry) => void;
@@ -52,10 +52,12 @@ export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBoo
   onOpenBooking?: () => void;
   onGoToLanding?: () => void;
   initialTab?: CustomerTab;
+  initialSupportCaseId?: string;
 }) {
   const backend = useBackendAccount();
   const [paymentReturnId, setPaymentReturnId] = useState(() => backend.connected ? checkoutReturnOrder(window.location.search) : null);
-  const [activeTab, setActiveTab] = useState<CustomerTab>(() => paymentReturnId ? 'booking' : initialTab);
+  const [activeTab, setActiveTab] = useState<CustomerTab>(() => initialSupportCaseId ? 'support' : paymentReturnId ? 'booking' : initialTab);
+  const [supportCaseId, setSupportCaseId] = useState(initialSupportCaseId);
   const [collection, setCollection] = useState<CollectionListing | null>(null);
   const { state: dashboard, dispatch } = useDashboard();
   const { state: bookings } = useBooking();
@@ -94,6 +96,7 @@ export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBoo
   const trendingArtists = recommendedArtists;
   const openCollection = (listing: CollectionListing) => { setCollection(listing); setActiveTab(listing.type === 'artist' ? 'browse' : 'equipment'); };
   const navigate = (tab: string) => requestDashboardNavigation(() => {
+    if (tab !== 'support') setSupportCaseId(undefined);
     if (tab === 'booking' && !backend.connected) onOpenBooking?.();
     else if (tab === 'payments' && !backend.connected) onOpenPayments?.();
     else if (tab === 'messages') onOpenChat?.();
@@ -124,7 +127,7 @@ export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBoo
     {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')}
       paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
     : connectedPaymentHistory ? <ConnectedCustomerPaymentHistory key={connectedPaymentHistory.id} onBookings={() => navigate('booking')} />
-    : connectedSupport ? <ConnectedSupport key={connectedSupport.id} account={connectedSupport} onBookings={() => navigate('booking')} />
+    : connectedSupport ? <ConnectedSupport key={connectedSupport.id} account={connectedSupport} initialCaseId={supportCaseId} onBookings={() => navigate('booking')} />
     : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView}
       onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} onOpenEnquiry={onOpenEnquiry} />
     : <div key={activeTab} className="animate-slide-up">

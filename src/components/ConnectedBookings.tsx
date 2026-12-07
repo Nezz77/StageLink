@@ -40,12 +40,13 @@ function Milestones({ booking, journey }: { booking: BookingSummary; journey: Jo
   </section>;
 }
 
-export function JourneyDrawer({ booking, provider, onClose, onUpdate, startInConversation = false }: {
+export function JourneyDrawer({ booking, provider, onClose, onUpdate, startInConversation = false, startInPayments = false }: {
   booking: BookingSummary; provider: boolean; onClose: () => void; onUpdate: (updated: BookingSummary) => void;
-  startInConversation?: boolean;
+  startInConversation?: boolean; startInPayments?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const payments = useRef<HTMLDivElement>(null);
+  const providerDocuments = useRef<HTMLDivElement>(null);
   const dialogTitle = useId();
   const [journey, setJourney] = useState<Journey | null>(null);
   const [error, setError] = useState('');
@@ -54,6 +55,7 @@ export function JourneyDrawer({ booking, provider, onClose, onUpdate, startInCon
   const [conversationOpen, setConversationOpen] = useState(startInConversation);
   const conversation = useRef<HTMLDivElement>(null);
   const conversationId = useId();
+  const focusedPayments = useRef(false);
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = dialog.current;
@@ -61,6 +63,13 @@ export function JourneyDrawer({ booking, provider, onClose, onUpdate, startInCon
     if (startInConversation) conversation.current?.focus();
     return () => { panel?.close(); previous?.focus(); };
   }, []);
+  useEffect(() => {
+    const target = provider ? providerDocuments.current : payments.current;
+    if (startInPayments && journey?.agreed && target && !focusedPayments.current) {
+      focusedPayments.current = true;
+      target.focus();
+    }
+  }, [startInPayments, journey?.agreed, provider]);
   useEffect(() => {
     if (!connectedBookings) return;
     const api = connectedBookings;
@@ -115,6 +124,9 @@ export function JourneyDrawer({ booking, provider, onClose, onUpdate, startInCon
         <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} completionReportedAt={journey.reportedAt} />
       </div>}
       {!provider && journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
+      {provider && startInPayments && journey?.agreed && <div ref={providerDocuments} tabIndex={-1}>
+        <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />
+      </div>}
       {journey?.agreed && <ConnectedBookingDispute key={booking.id} booking={booking} journey={journey} onRefresh={refreshJourney} />}
     </div>
   </dialog>;
@@ -167,13 +179,45 @@ function CheckoutReturnSummary({ accountId, orderId, onView, onDismiss }: {
   </section>;
 }
 
+function belongsToWorkspace(item: BookingSummary, accountId: string, providerRole?: 'artist' | 'renter') {
+  return providerRole
+    ? item.providerId === accountId && item.kind === (providerRole === 'artist' ? 'gig' : 'rental')
+    : item.customerId === accountId;
+}
+
+export function BookingTargetDrawer({ accountId, bookingId, providerRole, startInPayments, onClose, onUpdate }: {
+  accountId: string; bookingId: string; providerRole?: 'artist' | 'renter'; startInPayments?: boolean;
+  onClose: () => void; onUpdate: () => void;
+}) {
+  const [booking, setBooking] = useState<BookingSummary | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!connectedBookings) { setError(true); return; }
+    const controller = new AbortController();
+    setBooking(null);
+    setError(false);
+    connectedBookings.detail(bookingId, controller.signal).then(item => {
+      if (controller.signal.aborted) return;
+      if (belongsToWorkspace(item, accountId, providerRole)) setBooking(item);
+      else setError(true);
+    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [accountId, bookingId, providerRole]);
+  if (error) return <p role="alert" className="pw-alert">This booking is unavailable in your workspace.
+    <button type="button" className="btn-ghost" onClick={onClose}>Dismiss</button></p>;
+  if (!booking) return <p role="status">Opening booking…</p>;
+  return <JourneyDrawer booking={booking} provider={Boolean(providerRole)} startInPayments={startInPayments} onClose={onClose}
+    onUpdate={item => { setBooking(item); onUpdate(); }} />;
+}
+
 type DeskProps = {
   accountId: string; status: BookingState | ''; providerRole?: 'artist' | 'renter'; onBrowse?: () => void;
   paymentReturnId?: string | null; onDismissPaymentReturn?: () => void;
   conversations?: { initialBookingId?: string };
+  historyOnly?: boolean;
 };
 
-function BookingResults({ accountId, status, providerRole, onBrowse, paymentReturnId, onDismissPaymentReturn, conversations }: DeskProps) {
+function BookingResults({ accountId, status, providerRole, onBrowse, paymentReturnId, onDismissPaymentReturn, conversations, historyOnly }: DeskProps) {
   const [page, setPage] = useState<{ items: BookingSummary[]; nextCursor: string | null } | null>(null);
   const [selected, setSelected] = useState<BookingSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -181,9 +225,7 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
   const [conversationError, setConversationError] = useState('');
   const active = useRef<AbortController | null>(null);
   const direct = useRef<AbortController | null>(null);
-  const matchesRole = useCallback((item: BookingSummary) => providerRole
-    ? item.providerId === accountId && item.kind === (providerRole === 'artist' ? 'gig' : 'rental')
-    : item.customerId === accountId, [accountId, providerRole]);
+  const matchesRole = useCallback((item: BookingSummary) => belongsToWorkspace(item, accountId, providerRole), [accountId, providerRole]);
   async function load(cursor?: string) {
     if (!connectedBookings || active.current) return;
     const controller = new AbortController();
@@ -227,14 +269,16 @@ function BookingResults({ accountId, status, providerRole, onBrowse, paymentRetu
       items: previous.items.flatMap(item => item.id !== updated.id ? [item] : !status || status === updated.state ? [updated] : []),
     }));
   }, [status]);
-  const items = [...(page?.items ?? [])].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const items = (page?.items ?? []).filter(item => !historyOnly ||
+    item.state === 'rejected' || item.state === 'cancelled' || item.state === 'expired' || Date.parse(item.endsAt) <= Date.now());
+  items.sort((a, b) => (historyOnly ? -1 : 1) * (Date.parse(a.startsAt) - Date.parse(b.startsAt)));
   return <>
     {paymentReturnId && onDismissPaymentReturn && <CheckoutReturnSummary key={paymentReturnId} accountId={accountId} orderId={paymentReturnId}
       onView={setSelected} onDismiss={onDismissPaymentReturn} />}
     {error && <p role="alert" className="pw-alert">{error} <button type="button" className="btn-ghost" onClick={() => void load(page?.nextCursor ?? undefined)}>Try again</button></p>}
     {conversationError && <p role="alert" className="pw-alert">{conversationError}</p>}
     {loading && <p role="status" className="mg-muted">Loading bookings…</p>}
-    {page && !page.nextCursor && !items.length && <Empty title={status ? 'No bookings match this status.' : 'You have no bookings yet.'}
+    {page && !page.nextCursor && !items.length && <Empty title={historyOnly ? 'No past or closed bookings.' : status ? 'No bookings match this status.' : 'You have no bookings yet.'}
       action={!status && onBrowse && <button type="button" className="btn-primary" onClick={onBrowse}>Browse artists</button>} />}
     <div className="m4-saved-grid">{items.map(item => <article className="pw-panel pw-review m4-saved-card" key={item.id}>
       <Badge value={item.state}>{bookingStatus[item.state]}</Badge>

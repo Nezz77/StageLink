@@ -22,13 +22,19 @@ import { useDashboard } from '../lib/DashboardContext';
 import { terminalCase } from '../lib/dashboard';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 
-export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarget }: { paymentTarget?: { id: string; key: number }; onGoToLanding?: () => void; roleControl?: ReactNode }) {
+export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarget, initialSupportCaseId }: {
+  paymentTarget?: { id: string; key: number }; initialSupportCaseId?: string; onGoToLanding?: () => void; roleControl?: ReactNode;
+}) {
   const { state } = useDashboard();
   const { account } = useBackendAccount();
-  const [activeTab, setActiveTab] = useState(paymentTarget ? 'payments' : 'analytics');
+  const [activeTab, setActiveTab] = useState(initialSupportCaseId ? 'support' : paymentTarget ? 'payments' : 'analytics');
+  const [supportCaseId, setSupportCaseId] = useState(initialSupportCaseId);
   const [paymentId, setPaymentId] = useState(paymentTarget?.id);
   useEffect(() => { if (paymentTarget) { setPaymentId(paymentTarget.id); setActiveTab('payments'); } }, [paymentTarget]);
-  const navigate = (tab: string) => requestDashboardNavigation(() => setActiveTab(tab));
+  const navigate = (tab: string) => requestDashboardNavigation(() => {
+    if (tab !== 'support') setSupportCaseId(undefined);
+    setActiveTab(tab);
+  });
   const openPayment = (id: string) => requestDashboardNavigation(() => { setPaymentId(id); setActiveTab('payments'); });
   const pending = (kind: string) => state.cases.filter(item => item.kind === kind && !terminalCase(item)).length;
   const nav = [
@@ -56,7 +62,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
       : <AdminAnalytics onNavigate={navigate} onPayment={openPayment} />)}
     {activeTab === 'verification' && (account?.activeRole === 'admin' ? <ConnectedVerification key={account.id} account={account} /> :
       <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />)}
-    {activeTab === 'support' && (account?.activeRole === 'admin' ? <ConnectedSupport key={account.id} account={account} /> :
+    {activeTab === 'support' && (account?.activeRole === 'admin' ? <ConnectedSupport key={account.id} account={account} initialCaseId={supportCaseId} /> :
       <AdminReviewDesk key={activeTab} kind={activeTab} onPayment={openPayment} />)}
     {activeTab === 'disputes' && (account?.activeRole === 'admin'
       ? <ConnectedAdminDisputes key={account.id} onPayment={openPayment} />
