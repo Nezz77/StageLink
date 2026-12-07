@@ -68,9 +68,9 @@ export function makeConnectedSupport(request: Request) {
       if (filter && result.items.some(item => item.status !== filter)) throw invalid();
       return result;
     },
-    async detail(caseId: string, signal: AbortSignal) {
+    async detail(caseId: string, signal: AbortSignal, staff = false) {
       if (!id(caseId)) throw invalid();
-      const result = supportCase(await request('cases/' + caseId, { signal }), false);
+      const result = supportCase(await request((staff ? 'admin/cases/' : 'cases/') + caseId, { signal }), staff);
       if (result.id !== caseId) throw invalid();
       return result;
     },

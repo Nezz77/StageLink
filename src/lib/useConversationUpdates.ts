@@ -2,21 +2,20 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { configuredSessionApi, type AccountRole } from './apiSession';
 
-function confirmedJoin(response: unknown, bookingId: string) {
-  if (!response || typeof response !== 'object' || !('ok' in response) || response.ok !== true || !('data' in response)) return false;
-  const data = response.data;
-  return Boolean(data && typeof data === 'object' && 'bookingId' in data && data.bookingId === bookingId);
+const channels = {
+  booking: { id: 'bookingId', join: 'chat:join', changed: 'chat:changed' },
+  support: { id: 'caseId', join: 'support:join', changed: 'support:changed' },
+  inbox: { id: null, join: 'notifications:subscribe', changed: 'notifications:changed' },
+} as const;
+
+function identifies(value: unknown, field: string | null, id: string): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return field === null ? Object.keys(value).length === 0 : (value as Record<string, unknown>)[field] === id;
 }
 
-function messageChanged(response: unknown, bookingId: string) {
-  return Boolean(response && typeof response === 'object' &&
-    'kind' in response && response.kind === 'message' &&
-    'bookingId' in response && response.bookingId === bookingId &&
-    'messageId' in response && typeof response.messageId === 'string' && /^[1-9]\d{0,18}$/.test(response.messageId));
-}
-
-export function useBookingMessageUpdates(
-  bookingId: string,
+function useUpdates(
+  kind: keyof typeof channels,
+  id: string,
   actorId: string | undefined,
   role: AccountRole | undefined,
   onChange: () => void,
@@ -27,6 +26,7 @@ export function useBookingMessageUpdates(
   useEffect(() => {
     const session = configuredSessionApi;
     if (!session || !actorId || !role) return;
+    const topic = channels[kind];
     let stopped = false;
     let socket: Socket | null = null;
     let connectedWith: string | null = null;
@@ -67,16 +67,21 @@ export function useBookingMessageUpdates(
       socket = client;
       client.on('connect', () => {
         const connectionId = client.id;
-        void client.timeout(5_000).emitWithAck('chat:join', { bookingId }).then((reply: unknown) => {
-          if (stopped || client.id !== connectionId || !confirmedJoin(reply, bookingId)) return;
+        const payload = topic.id === null ? {} : { [topic.id]: id };
+        void client.timeout(5_000).emitWithAck(topic.join, payload).then((reply: unknown) => {
+          if (stopped || client.id !== connectionId || !reply || typeof reply !== 'object' ||
+            !('ok' in reply) || reply.ok !== true || !('data' in reply) || !identifies(reply.data, topic.id, id)) return;
           setLive(true);
           scheduleCatchUp();
         }).catch(() => { /* The periodic authenticated refresh remains available. */ });
       });
       client.on('disconnect', () => { if (!stopped) setLive(false); });
       client.on('connect_error', () => { if (!stopped) setLive(false); });
-      client.on('chat:changed', (change: unknown) => {
-        if (messageChanged(change, bookingId)) scheduleCatchUp();
+      client.on(topic.changed, (change: unknown) => {
+        if (!identifies(change, topic.id, id)) return;
+        if (kind === 'booking' && (change.kind !== 'message' || typeof change.messageId !== 'string' ||
+          !/^[1-9]\d{0,18}$/.test(change.messageId))) return;
+        scheduleCatchUp();
       });
       sync();
     }).catch(() => { /* Keep the conversation available through HTTP if the client chunk fails. */ });
@@ -89,7 +94,17 @@ export function useBookingMessageUpdates(
       socket?.disconnect();
       if (socket) socket.auth = {};
     };
-  }, [actorId, bookingId, role]);
+  }, [actorId, id, kind, role]);
 
   return live;
+}
+
+export function useConversationUpdates(
+  kind: 'booking' | 'support', id: string, actorId: string | undefined, role: AccountRole | undefined, onChange: () => void,
+) {
+  return useUpdates(kind, id, actorId, role, onChange);
+}
+
+export function useNotificationUpdates(actorId: string, role: AccountRole, onChange: () => void) {
+  return useUpdates('inbox', '', actorId, role, onChange);
 }

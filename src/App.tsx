@@ -5,6 +5,7 @@ import type { Enquiry } from './lib/connectedEnquiries';
 import { useBackendAccount } from './lib/BackendAccountContext';
 import ConnectedSystemNotices from './components/ConnectedSystemNotices';
 import type { AccountRole } from './lib/apiSession';
+import type { NotificationDestination } from './lib/connectedNotifications';
 import type { PackageChoice } from './lib/gigPackages';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
@@ -93,6 +94,7 @@ export default function App() {
   const role: Role = backend.connected ? backend.account?.activeRole ?? 'visitor' : demoRole;
   const [view, setView] = useState<View>('main');
   const [adminTarget, setAdminTarget] = useState<{ id: string; key: number } | undefined>();
+  const [supportTarget, setSupportTarget] = useState<{ id: string; accountId: string; role: AccountRole; key: number }>();
   const [bookingTab, setBookingTab] = useState<'chat' | 'checkout'>('chat');
   const [workspace, setWorkspace] = useState<{ section: WorkspaceSection; id?: string; serviceId?: string; packageChoice?: PackageChoice; inquiryId?: string; enquiry?: Enquiry; key: number }>({ section: 'bookings', key: 0 });
   const openWorkspace = (section: WorkspaceSection = 'bookings', id?: string) => { setWorkspace(previous => ({ section, id, key: previous.key + 1 })); setView('workspace'); };
@@ -115,6 +117,27 @@ export default function App() {
     window.addEventListener('stagelink:open-update', openUpdate);
     return () => window.removeEventListener('stagelink:open-update', openUpdate);
   }, [role]);
+  const currentSupportTarget = supportTarget?.accountId === backend.account?.id && supportTarget?.role === role ? supportTarget : undefined;
+  useEffect(() => {
+    function openNotification(event: Event) {
+      const target = (event as CustomEvent<NotificationDestination & { accountId: string; role: AccountRole }>).detail;
+      if (!target || target.accountId !== backend.account?.id || target.role !== role ||
+          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target.id)) return;
+      if (target.area === 'support') {
+        setAdminTarget(undefined);
+        setSupportTarget(previous => ({ id: target.id, accountId: target.accountId, role: target.role, key: (previous?.key ?? 0) + 1 }));
+        setView('main');
+      } else if (target.area === 'booking' || target.area === 'conversation') {
+        setSupportTarget(undefined);
+        if (role === 'admin') {
+          setAdminTarget(previous => ({ id: target.id, key: (previous?.key ?? 0) + 1 }));
+          setView('main');
+        } else openWorkspace(target.area === 'conversation' ? 'chat' : 'bookings', target.id);
+      }
+    }
+    window.addEventListener('stagelink:open-connected-notification', openNotification);
+    return () => window.removeEventListener('stagelink:open-connected-notification', openNotification);
+  }, [backend.account?.id, role]);
   const [publicBooking, setPublicBooking] = useState<CatalogItem | null>(null);
   const publicBookingAttempts = useRef(new Map<string, string>());
   const [pendingMarket, setPendingMarket] = useState<MarketIntent | null>(null);
@@ -124,6 +147,26 @@ export default function App() {
   const marketDone = useCallback(() => setPendingMarket(null), []);
   useEffect(() => { const open = (event: Event) => { const id = (event as CustomEvent<string>).detail; if (typeof id === 'string') requestDashboardNavigation(() => marketChat(undefined, id)); }; window.addEventListener('stagelink:open-inquiry', open); return () => window.removeEventListener('stagelink:open-inquiry', open); }, [marketChat]);
   const [authMode, setAuthMode] = useState<AuthType | null>(null);
+  const authOpener = useRef<HTMLElement | null>(null);
+  const pendingAuthFocus = useRef<HTMLElement | null>(null);
+  function openAuth(mode: AuthType) {
+    if (!authMode) {
+      authOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+    setAuthMode(mode);
+  }
+  function closeAuth() {
+    pendingAuthFocus.current = authOpener.current;
+    setAuthMode(null);
+    setPendingMarket(null);
+    setPublicBooking(null);
+  }
+  useEffect(() => {
+    if (authMode) return;
+    const opener = pendingAuthFocus.current;
+    pendingAuthFocus.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  }, [authMode]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isDark, setIsDark] = useState(true);
   const [isSplashLogoTransition, setIsSplashLogoTransition] = useState(false);
@@ -188,23 +231,23 @@ export default function App() {
 
   useEffect(() => {
     if (!backend.connected) return;
-    setSession(value => value + 1); setView('main'); setAdminTarget(undefined); setCustomerPrompt(false); setShowEmailSettings(false);
+    setSession(value => value + 1); setView('main'); setAdminTarget(undefined); setSupportTarget(undefined); setCustomerPrompt(false); setShowEmailSettings(false);
     publicBookingAttempts.current.clear();
     if (backend.account) setAuthMode(null);
     else { setPendingMarket(null); setPublicBooking(null); }
   }, [backend.connected, backend.account?.id]);
-  const control = (inline = false) => <RoleSwitcher currentRole={role} onSwitch={handleRoleSwitch} inline={inline} onSignIn={() => { setView('landing'); setAuthMode('login'); }} onEmailSettings={() => setShowEmailSettings(true)} />;
+  const control = (inline = false) => <RoleSwitcher currentRole={role} onSwitch={handleRoleSwitch} inline={inline} onSignIn={() => openAuth('login')} onEmailSettings={() => setShowEmailSettings(true)} />;
   const canSwitchCustomer = !backend.connected || backend.account?.roles.includes('customer');
   const requestPublicBooking = (item: CatalogItem) => {
     setPublicBooking(item);
-    if (!backend.account) setAuthMode('login');
+    if (!backend.account) openAuth('login');
   };
 
   return (
     <AppearanceProvider isDark={isDark} onThemeChange={handleThemeChange}>
     <DashboardProvider key={`${backend.account?.id ?? 'preview'}:${session}`} actor={role}>
       <BookingProvider actor={role}>
-      <MarketplaceBridge actor={role} pending={pendingMarket} onDone={marketDone} onBook={marketBook} onChat={marketChat} onNeedCustomer={intent => { setPendingMarket(intent); if (role === 'visitor') setAuthMode('login'); else setCustomerPrompt(true); }} />
+      <MarketplaceBridge actor={role} pending={pendingMarket} onDone={marketDone} onBook={marketBook} onChat={marketChat} onNeedCustomer={intent => { setPendingMarket(intent); if (role === 'visitor') openAuth('login'); else setCustomerPrompt(true); }} />
       {customerPrompt && <ConfirmDialog title={backend.connected ? canSwitchCustomer ? 'Switch to your customer role?' : 'Customer access required' : 'Continue as the demo customer?'} confirm={canSwitchCustomer ? backend.connected ? 'Switch to customer' : 'Use customer demo' : 'Close'} onClose={() => { setCustomerPrompt(false); setPendingMarket(null); }} onConfirm={() => { setCustomerPrompt(false); if (canSwitchCustomer) handleRoleSwitch('customer'); else setPendingMarket(null); }}>{canSwitchCustomer ? 'Bookings and enquiries use your customer role.' : 'This account does not include customer access. Sign in with an account that has customer membership to book.'}</ConfirmDialog>}
       {backend.error && <div className="sl-account-error" role="alert"><span>{backend.error}</span><button type="button" onClick={backend.retry} disabled={backend.busy || backend.checking}>Try again</button><button type="button" aria-label="Dismiss account notice" onClick={backend.dismiss}>×</button></div>}
       {publicBooking && backend.account && !authMode && (role === 'customer' ?
@@ -233,7 +276,7 @@ export default function App() {
             ) : role === 'visitor' || view === 'landing' ? (
               <>
                 <LandingPage
-                  onAuth={setAuthMode}
+                  onAuth={openAuth}
                   onPublicBooking={backend.connected ? requestPublicBooking : undefined}
                   isDark={isDark}
                   onThemeChange={handleThemeChange}
@@ -243,24 +286,27 @@ export default function App() {
                 {authMode && (
                   <AuthModal
                     initialMode={authMode}
-                    onClose={() => { setAuthMode(null); setPendingMarket(null); setPublicBooking(null); }}
+                    onClose={closeAuth}
                     onSuccess={handleLogin}
                   />
                 )}
               </>
             ) : role === 'customer' ? (
-              <CustomerDashboard key={view} initialTab={view === 'customer-bookings' ? 'booking' : 'home'}
+              <CustomerDashboard key={currentSupportTarget?.key ?? view} initialTab={currentSupportTarget ? 'support' : view === 'customer-bookings' ? 'booking' : 'home'} initialSupportCaseId={currentSupportTarget?.id}
                 roleControl={control(true)} onOpenBooking={() => openWorkspace('bookings')} onOpenPayments={() => openWorkspace('payments')}
                 onOpenChat={() => openWorkspace('chat')} onOpenEnquiry={openEnquiry} onGoToLanding={() => setView('landing')} />
             ) : role === 'artist' ? (
-              <ArtistDashboard roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
+              <ArtistDashboard key={currentSupportTarget?.key} initialSupportCaseId={currentSupportTarget?.id}
+                roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
             ) : role === 'renter' ? (
-              <RenterDashboard roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
+              <RenterDashboard key={currentSupportTarget?.key} initialSupportCaseId={currentSupportTarget?.id}
+                roleControl={control(true)} onOpenWorkspace={openWorkspace} onGoToLanding={() => setView('landing')} />
             ) : (
-              <AdminDashboard paymentTarget={adminTarget} roleControl={control(true)} onGoToLanding={() => setView('landing')} />
+              <AdminDashboard key={currentSupportTarget?.key} initialSupportCaseId={currentSupportTarget?.id}
+                paymentTarget={adminTarget} roleControl={control(true)} onGoToLanding={() => setView('landing')} />
             )}
 
-            {!authMode && !customerPrompt && (role === 'visitor' || view === 'landing' || view === 'booking') && control()}
+            {!customerPrompt && (role === 'visitor' || view === 'landing' || view === 'booking') && <div hidden={Boolean(authMode)}>{control()}</div>}
           </div>
         )}
       </LayoutGroup>

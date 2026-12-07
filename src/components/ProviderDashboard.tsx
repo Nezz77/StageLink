@@ -27,12 +27,13 @@ import ConnectedBookings from './ConnectedBookings';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 import { Badge, Empty, Panel, SearchField, Stats, requestDashboardNavigation } from './DashboardUI';
 
-export type ProviderDashboardProps = { onGoToLanding?: () => void; roleControl?: ReactNode; onOpenWorkspace: (section?: WorkspaceSection, id?: string) => void };
-export default function ProviderDashboard({ role, onGoToLanding, roleControl, onOpenWorkspace }: ProviderDashboardProps & { role: 'artist' | 'renter' }) {
+export type ProviderDashboardProps = { onGoToLanding?: () => void; roleControl?: ReactNode; initialSupportCaseId?: string; onOpenWorkspace: (section?: WorkspaceSection, id?: string) => void };
+export default function ProviderDashboard({ role, onGoToLanding, roleControl, onOpenWorkspace, initialSupportCaseId }: ProviderDashboardProps & { role: 'artist' | 'renter' }) {
   const { state } = useBooking(); const { state: dashboard } = useDashboard();
   const { connected, account } = useBackendAccount();
   const [inspectionId, setInspectionId] = useState<string | null>(null);
-  const [tab, setTab] = useState('overview'), [newListing, setNewListing] = useState(false), [search, setSearch] = useState(''), [rentalFilter, setRentalFilter] = useState('active');
+  const [tab, setTab] = useState(initialSupportCaseId ? 'support' : 'overview'), [newListing, setNewListing] = useState(false), [search, setSearch] = useState(''), [rentalFilter, setRentalFilter] = useState('active');
+  const [supportCaseId, setSupportCaseId] = useState(initialSupportCaseId);
   const profile = dashboard.profiles[role], artist = role === 'artist';
   const bookings = state.bookings.filter(record => bookingService(record).role === role);
   const requests = bookings.filter(record => record.status === 'pending');
@@ -49,6 +50,7 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
     { id: 'payout', icon: Landmark, label: 'Payout account' }, { id: 'availability', icon: CalendarDays, label: 'Availability' }, { id: 'verification', icon: ShieldCheck, label: 'Verification' }, { id: 'support', icon: LifeBuoy, label: 'Help & disputes' },
   ];
   const navigate = (next: string) => requestDashboardNavigation(() => {
+    if (next !== 'support') setSupportCaseId(undefined);
     if (connected && (next === 'bookingdesk' || next === 'requests' || next === 'calendar')) { setTab(next); setNewListing(false); }
     else if (['bookingdesk', 'messages', 'requests', 'calendar'].includes(next)) onOpenWorkspace(next === 'bookingdesk' ? 'bookings' : next === 'messages' ? 'chat' : next as WorkspaceSection);
     else { setTab(next); setNewListing(false); }
@@ -72,7 +74,7 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
       ? <ConnectedArtistGigs key={account.id} account={account} initiallyNew={newListing} /> : showConnectedCalendar
       ? <ConnectedProviderCalendar key={account.id + ':' + role} accountId={account.id} view={tab} onNavigate={navigate} /> : showConnectedPortfolio
       ? <ConnectedPortfolioManager key={account.id} verified={account.emailVerified} /> : showConnectedSupport
-      ? <ConnectedSupport key={account.id} account={account} onBookings={() => navigate('bookingdesk')} /> : showConnectedVerification
+      ? <ConnectedSupport key={account.id} account={account} initialCaseId={supportCaseId} onBookings={() => navigate('bookingdesk')} /> : showConnectedVerification
       ? <ConnectedVerification key={account.id + ':' + role} account={account} kind={role} /> : showConnectedEarnings
       ? <ConnectedProviderEarnings key={account.id + ':' + role} account={account} onPayoutAccount={() => navigate('payout')} />
       : <div className="mg-page">

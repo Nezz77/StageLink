@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ApiError } from '../lib/apiTransport';
 import { connectedBookings, type BookingSummary } from '../lib/connectedBookings';
 import { connectedSupport, type SupportCase, type SupportEntry, type SupportStatus } from '../lib/connectedSupport';
 import type { ApiAccount } from '../lib/apiSession';
+import { useConversationUpdates } from '../lib/useConversationUpdates';
 import { Badge, Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 import PrivateCaseAttachments, { PrivateCaseAttachment } from './PrivateCaseAttachments';
 
@@ -110,7 +111,9 @@ function SupportForm({ account, onCancel, onCreated }: {
   </Panel>;
 }
 
-function SupportThread({ item, account, onUpdate }: { item: SupportCase; account: ApiAccount; onUpdate: (updated: SupportCase) => void }) {
+function SupportThread({ item, account, onUpdate, focusOnOpen }: {
+  item: SupportCase; account: ApiAccount; onUpdate: (updated: SupportCase) => void; focusOnOpen: boolean;
+}) {
   const [page, setPage] = useState<Page<SupportEntry> | null>(null);
   const [drafts, setDrafts] = useState({ reply: '', note: '' });
   const [reason, setReason] = useState('');
@@ -120,41 +123,90 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const read = useRef<AbortController | null>(null);
+  const read = useRef<{ controller: AbortController; background: boolean } | null>(null);
   const write = useRef<AbortController | null>(null);
+  const pendingRefresh = useRef(false);
   const attempt = useRef<{ key: string; signature: string } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const staff = Boolean(item.staff);
-  const staffRevision = staff ? item.revision : 0;
   const guard = useDraftGuard(Boolean(drafts.reply.trim() || drafts.note.trim() || reason.trim()),
     'Send the update before leaving, or discard the unsent text.');
+  useEffect(() => { if (focusOnOpen) heading.current?.focus(); }, [focusOnOpen]);
 
-  async function load(before?: string) {
-    if (!supportApi || read.current || write.current) return;
+  function refreshLatest() {
+    if (read.current || write.current) {
+      pendingRefresh.current = true;
+      return;
+    }
+    void load(undefined, true);
+  }
+
+  function catchUp() {
+    if (!pendingRefresh.current) return;
+    pendingRefresh.current = false;
+    refreshLatest();
+  }
+
+  async function load(before?: string, background = false) {
+    if (!supportApi || write.current || (read.current && (background || !read.current.background))) return;
+    read.current?.controller.abort();
     const controller = new AbortController();
-    read.current = controller;
-    setLoading(true);
-    setError('');
+    read.current = { controller, background };
+    if (!background) {
+      setLoading(true);
+      setError('');
+    }
     try {
-      const response = await supportApi.history(item.id, staff, before, controller.signal);
-      const latest = !staff && !before ? await supportApi.detail(item.id, controller.signal) : null;
-      if (!controller.signal.aborted) {
-        if (latest) onUpdate(latest);
-        setPage(previous => ({ items: unique([...(before ? previous?.items ?? [] : []), ...response.items]), nextCursor: response.nextCursor }));
-      }
+      const { signal } = controller;
+      const [response, latest] = await Promise.all([
+        supportApi.history(item.id, staff, before, signal),
+        before ? Promise.resolve(null) : supportApi.detail(item.id, signal, staff),
+      ]);
+      if (signal.aborted) return;
+      if (latest) onUpdate(latest);
+      setPage(previous => {
+        if (before) {
+          return { items: unique([...(previous?.items ?? []), ...response.items]), nextCursor: response.nextCursor };
+        }
+        if (background && previous && response.items.some(entry => previous.items.some(old => old.id === entry.id))) {
+          return { items: unique([...response.items, ...previous.items]), nextCursor: previous.nextCursor };
+        }
+        return response;
+      });
     } catch (issue) {
-      if (!controller.signal.aborted) setError(failure(issue));
+      if (!controller.signal.aborted && !background) setError(failure(issue));
     } finally {
-      if (read.current === controller) read.current = null;
-      if (!controller.signal.aborted) setLoading(false);
+      if (read.current?.controller === controller) {
+        read.current = null;
+        setLoading(false);
+        catchUp();
+      }
     }
   }
+
+  const refreshWhileVisible = useEffectEvent(() => {
+    if (document.visibilityState === 'visible') refreshLatest();
+  });
   useEffect(() => {
     void load();
-    return () => { read.current?.abort(); read.current = null; write.current?.abort(); };
-  }, [item.id, staff, staffRevision]);
+    const poll = window.setInterval(refreshWhileVisible, 15_000);
+    document.addEventListener('visibilitychange', refreshWhileVisible);
+    return () => {
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', refreshWhileVisible);
+      pendingRefresh.current = false;
+      read.current?.controller.abort();
+      read.current = null;
+      write.current?.abort();
+    };
+  }, [item.id, staff]);
+
+  const live = useConversationUpdates('support', item.id, account.id, account.activeRole, refreshLatest);
 
   async function run(work: (signal: AbortSignal) => Promise<void>) {
-    if (read.current || write.current || !account.emailVerified) return;
+    if ((read.current && !read.current.background) || write.current || !account.emailVerified) return;
+    read.current?.controller.abort();
+    read.current = null;
     const controller = new AbortController();
     write.current = controller;
     setBusy(true);
@@ -166,7 +218,10 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
       if (!controller.signal.aborted) setError(failure(issue));
     } finally {
       write.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        catchUp();
+      }
     }
   }
 
@@ -198,6 +253,7 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
       if (!signal.aborted) {
         onUpdate(updated);
         setReason('');
+        refreshLatest();
         setNotice(operation === 'status' ? 'Case ' + statusLabel[updated.status].toLowerCase() + '.' : 'Case assignment updated.');
       }
     });
@@ -212,7 +268,8 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
       {item.assetIds.map((assetId, index) => <PrivateCaseAttachment key={assetId} assetId={assetId} label={'Attachment ' + (index + 1)} />)}
     </div>}
     <div className="mg-rule" />
-    <h3>{staff ? 'Case history' : 'Conversation & updates'}</h3>
+    <h3 ref={heading} tabIndex={focusOnOpen ? -1 : undefined}>{staff ? 'Case history' : 'Conversation & updates'}</h3>
+    <p className="mg-muted">{live ? 'Live case updates' : 'Checking for case updates periodically'}</p>
     {loading && <p role="status">Loading case history…</p>}
     {page?.nextCursor && <button type="button" className="btn-ghost" disabled={busy || loading} onClick={() => void load(page.nextCursor!)}>Load earlier updates</button>}
     <div className="mg-case-thread" role="log" aria-label="Support case history" aria-live="polite">
@@ -255,7 +312,9 @@ function SupportThread({ item, account, onUpdate }: { item: SupportCase; account
   </Panel>;
 }
 
-export default function ConnectedSupport({ account, onBookings }: { account: ApiAccount; onBookings?: () => void }) {
+export default function ConnectedSupport({ account, onBookings, initialCaseId }: {
+  account: ApiAccount; onBookings?: () => void; initialCaseId?: string;
+}) {
   const staff = account.activeRole === 'admin';
   const [page, setPage] = useState<Page<SupportCase> | null>(null);
   const [selected, setSelected] = useState<SupportCase | null>(null);
@@ -265,6 +324,10 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const active = useRef<AbortController | null>(null);
+  const targetRead = useRef<AbortController | null>(null);
+  const [targetError, setTargetError] = useState('');
+  const [targetLoading, setTargetLoading] = useState(Boolean(initialCaseId));
+  const focusCreatedCase = useRef<string | null>(null);
   async function load(cursor?: string) {
     if (!supportApi || active.current) return;
     const controller = new AbortController();
@@ -293,18 +356,46 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
     return () => { active.current?.abort(); active.current = null; };
   }, [account.id, filter, staff]);
 
+  useEffect(() => {
+    if (!initialCaseId || !supportApi) return;
+    const controller = new AbortController();
+    targetRead.current = controller;
+    setTargetLoading(true);
+    setTargetError('');
+    supportApi.detail(initialCaseId, controller.signal, staff).then(item => {
+      if (!controller.signal.aborted) setSelected(item);
+    }).catch(() => {
+      if (!controller.signal.aborted) setTargetError('The support case from this notification is unavailable.');
+    }).finally(() => {
+      if (targetRead.current === controller) { targetRead.current = null; setTargetLoading(false); }
+    });
+    return () => {
+      controller.abort();
+      if (targetRead.current === controller) targetRead.current = null;
+    };
+  }, [account.id, initialCaseId, staff]);
+
+  function cancelTargetRead() {
+    targetRead.current?.abort();
+    targetRead.current = null;
+    setTargetLoading(false);
+    setTargetError('');
+  }
+
   function update(item: SupportCase) {
-    setSelected(item);
+    setSelected(previous => previous?.id === item.id && previous.revision <= item.revision ? item : previous);
     setPage(previous => previous && { ...previous, items: previous.items.flatMap(old =>
-      old.id !== item.id ? [old] : !filter || item.status === filter ? [item] : []),
+      old.id !== item.id || old.revision > item.revision ? [old] : !filter || item.status === filter ? [item] : []),
     });
   }
-  const rows = [...(page?.items ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const rows = unique([...(page?.items ?? []), ...(selected && selected.id === initialCaseId ? [selected] : [])])
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return <div className="mg-page">
     <div className="sl-intro"><div><h1>{staff ? 'Support' : 'Help & disputes'}</h1></div></div>
     {!staff && !creating && <div className="mg-actions">
       <button type="button" className="btn-primary" disabled={!account.emailVerified}
         onClick={() => requestDashboardNavigation(() => {
+          cancelTargetRead();
           active.current?.abort(); active.current = null; setLoading(false);
           setNotice(''); setCreating(true);
         })}>New support request</button>
@@ -313,6 +404,7 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
     {!staff && !account.emailVerified && <p>Verify your email to submit a case.</p>}
     <Notice>{notice}</Notice>
     {creating ? <SupportForm account={account} onCancel={() => setCreating(false)} onCreated={item => {
+      focusCreatedCase.current = item.id;
       setCreating(false);
       setSelected(item);
       setPage(previous => ({ items: unique([item, ...(previous?.items ?? [])]), nextCursor: previous?.nextCursor ?? null }));
@@ -321,21 +413,28 @@ export default function ConnectedSupport({ account, onBookings }: { account: Api
       <Panel title={staff ? 'Support queue' : 'Your support cases'}>
         {staff && <label className="mg-field">Case status<select value={filter} onChange={event => {
           const next = event.target.value as SupportStatus | '';
-          requestDashboardNavigation(() => { setSelected(null); setFilter(next); });
+          requestDashboardNavigation(() => { cancelTargetRead(); setSelected(null); setFilter(next); });
         }}><option value="">All cases</option><option value="open">Open</option><option value="resolved">Resolved</option></select></label>}
         <button className="btn-ghost" type="button" disabled={loading} onClick={() => void load()}>Refresh cases</button>
         {loading && <p role="status">Loading cases…</p>}
         <Notice error>{error}</Notice>
         {page && !rows.length && <Empty title="No support cases." />}
         <div className="mg-case-list">{rows.map(item => <button type="button" key={item.id} aria-pressed={item.id === selected?.id}
-          onClick={() => { if (selected?.id !== item.id) requestDashboardNavigation(() => setSelected(item)); }}>
+          ref={button => {
+            if (!button || focusCreatedCase.current !== item.id) return;
+            focusCreatedCase.current = null;
+            button.focus();
+          }}
+          onClick={() => {
+            if (selected?.id !== item.id) requestDashboardNavigation(() => { cancelTargetRead(); setSelected(item); });
+          }}>
           <Badge value={item.status}>{statusLabel[item.status]}</Badge><h3>{item.subject}</h3>
           <p>{dates.format(new Date(item.createdAt))}</p>
         </button>)}</div>
         {page?.nextCursor && <button className="btn-ghost" type="button" disabled={loading} onClick={() => void load(page.nextCursor!)}>Load more cases</button>}
       </Panel>
-      {selected ? <SupportThread key={selected.id} item={selected} account={account} onUpdate={update} /> :
-        <Panel><Empty title="Select a case to view its history." /></Panel>}
+      {selected ? <SupportThread key={selected.id} item={selected} account={account} onUpdate={update} focusOnOpen={selected.id === initialCaseId} /> :
+        <Panel>{targetLoading ? <p role="status">Opening support case…</p> : targetError ? <Notice error>{targetError}</Notice> : <Empty title="Select a case to view its history." />}</Panel>}
     </div>}
   </div>;
 }

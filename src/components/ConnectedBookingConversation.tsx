@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useBackendAccount } from '../lib/BackendAccountContext';
-import { useBookingMessageUpdates } from '../lib/useBookingMessageUpdates';
+import { useConversationUpdates } from '../lib/useConversationUpdates';
 import { ApiError } from '../lib/apiTransport';
 import { connectedBookings, type BookingSummary } from '../lib/connectedBookings';
 import { connectedBookingConversation, parseQuotePrice, quoteAmounts, type ChatMessage, type Quote, type QuoteLine } from '../lib/connectedBookingConversation';
@@ -160,7 +160,7 @@ export default function ConnectedBookingConversation({ booking, onUpdate, onPaym
   }, [read]);
 
   const participant = account && (account.id === booking.customerId || account.id === booking.providerId) ? account : undefined;
-  const live = useBookingMessageUpdates(booking.id, participant?.id, participant?.activeRole, () => void read(true));
+  const live = useConversationUpdates('booking', booking.id, participant?.id, participant?.activeRole, () => void read(true));
 
   async function run(work: (signal: AbortSignal) => Promise<void>) {
     if (operation.current && !operation.current.background) return;
