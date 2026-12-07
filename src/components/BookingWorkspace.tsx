@@ -72,7 +72,7 @@ import {
   type Status,
 } from "../lib/pipeline"
 import MessagesCenter from "./MessagesCenter"
-import ConnectedMessages from "./ConnectedMessages"
+import ConnectedBookingWorkspace from "./ConnectedBookingWorkspace"
 import { requestDashboardNavigation } from "./DashboardUI"
 import { useBackendAccount } from "../lib/BackendAccountContext"
 import type { Enquiry } from "../lib/connectedEnquiries"
@@ -1012,17 +1012,7 @@ function PaymentDetails({
   )
 }
 
-export default function BookingWorkspace({
-  initialSection = "bookings",
-  initialBookingId,
-  initialServiceId,
-  initialPackageChoice,
-  initialInquiryId,
-  initialEnquiry,
-  onBack,
-  onGoToLanding,
-  roleControl,
-}: {
+type WorkspaceProps = {
   initialSection?: WorkspaceSection
   initialBookingId?: string
   initialServiceId?: string
@@ -1032,9 +1022,27 @@ export default function BookingWorkspace({
   roleControl?: ReactNode
   onBack: () => void
   onGoToLanding: () => void
-}) {
+}
+
+export default function BookingWorkspace(props: WorkspaceProps) {
+  const { connected, account } = useBackendAccount()
+  if (!connected) return <DemoBookingWorkspace {...props} />
+  if (!account || account.activeRole === 'admin') return <Notice error>Sign in with a member account to open your bookings.</Notice>
+  return <ConnectedBookingWorkspace {...props} key={account.id + ':' + account.activeRole}
+    account={account} role={account.activeRole} />
+}
+
+function DemoBookingWorkspace({
+  initialSection = "bookings",
+  initialBookingId,
+  initialServiceId,
+  initialPackageChoice,
+  initialInquiryId,
+  onBack,
+  onGoToLanding,
+  roleControl,
+}: WorkspaceProps) {
   const { actor, state, dispatch, options, getBooking } = useBooking()
-  const backend = useBackendAccount()
   const [section, setSection] = useState<WorkspaceSection>(initialSection)
   const [screen, setScreen] = useState<Screen>(() => initialServiceId ? { kind: "form", form: { ...blankForm(), ...initialPackageChoice, serviceId: initialServiceId, quantity: "1", end: packageSnapshot(serviceFor(initialServiceId, options.catalog), initialPackageChoice ?? {}) ? packageEnd("19:00", packageSnapshot(serviceFor(initialServiceId, options.catalog), initialPackageChoice ?? {})!.durationMinutes) : "22:00" } } : initialBookingId && initialSection !== "chat"
     ? { kind: initialSection === "payments" ? "payment" : "details", id: initialBookingId } : { kind: "list" })
@@ -1069,7 +1077,6 @@ export default function BookingWorkspace({
     else requestDashboardNavigation(run)
   }
   const role = actor === "artist" || actor === "renter" ? actor : "customer"
-  const connectedChat = backend.connected && section === "chat" ? backend.account : null
   const bookings = state.bookings.filter((record) => visibleTo(record, actor))
   const unread = bookings.reduce(
     (sum, record) => sum + unreadFor(state, record, actor),
@@ -1148,7 +1155,6 @@ export default function BookingWorkspace({
       role={role}
       navItems={navItems}
       activeTab={section}
-      connectedContent={Boolean(connectedChat)}
       onNavigate={(target) =>
         requestNavigation(target === "dashboard" ? onBack : () => navigate(target as WorkspaceSection))
       }
@@ -1166,7 +1172,7 @@ export default function BookingWorkspace({
           </button>
           <span>BOOK · PAY · CONNECT</span>
         </div>
-        {!connectedChat && <p className="pw-caption">Temporary demo · refreshing resets bookings, payments, saved drafts and chat. Switch roles in this tab to continue the same session.</p>}
+        <p className="pw-caption">Temporary demo · refreshing resets bookings, payments, saved drafts and chat. Switch roles in this tab to continue the same session.</p>
         {notice && (
           <p className="pw-notice" role="status">
             <Check size={15} />
@@ -1222,9 +1228,7 @@ export default function BookingWorkspace({
             onPay={() => openCheckout(selected)}
           />
         ) : section === "chat" ? (
-          connectedChat
-            ? <ConnectedMessages key={connectedChat.id + ':' + role + ':' + (chatId ?? '')} role={role} accountId={connectedChat.id} initialBookingId={chatId} initialEnquiry={initialEnquiry} />
-            : <MessagesCenter initialBookingId={chatId} initialInquiryId={initialInquiryId} onOpenBooking={open} onOpenCheckout={id => { const record = getBooking(id); if (record) openCheckout(record); }} />
+          <MessagesCenter initialBookingId={chatId} initialInquiryId={initialInquiryId} onOpenBooking={open} onOpenCheckout={id => { const record = getBooking(id); if (record) openCheckout(record); }} />
         ) : section === "calendar" ? (
           <CalendarView
             bookings={bookings}

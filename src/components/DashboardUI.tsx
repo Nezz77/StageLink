@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Inbox, Search, X } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
+import { keepTabInDialog } from '../lib/dialogFocus';
 import '../management.css';
 
 export function requestDashboardNavigation(run: () => void) {
@@ -35,7 +36,7 @@ export function Stats({ values }: { values: { label: string; value: string | num
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null); const id = useId();
   useEffect(() => { const trigger = document.activeElement as HTMLElement; const dialog = ref.current!; dialog.showModal(); return () => { dialog.close(); trigger?.focus(); }; }, []);
-  return <dialog ref={ref} className="mg-modal" aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }}><header><h2 id={id}>{title}</h2><button className="mg-icon" aria-label="Close panel" onClick={onClose}><X size={18} /></button></header><div className="mg-modal-body">{children}</div></dialog>;
+  return <dialog ref={ref} className="mg-modal" aria-labelledby={id} onKeyDown={event => keepTabInDialog(event, event.currentTarget)} onCancel={event => { event.preventDefault(); onClose(); }}><header><h2 id={id}>{title}</h2><button className="mg-icon" aria-label="Close panel" onClick={onClose}><X size={18} /></button></header><div className="mg-modal-body">{children}</div></dialog>;
 }
 export function BackButton({ onClick, children = 'Back' }: { onClick: () => void; children?: ReactNode }) { return <button className="mg-back" onClick={onClick}><ArrowLeft size={15} />{children}</button>; }
 export function downloadCSV(name: string, rows: (string | number)[][]) {

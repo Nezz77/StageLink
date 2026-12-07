@@ -47,3 +47,19 @@ test('staff cases update the exact reviewed revision and preserve the case owner
   equal(updated.revision, 5);
   equal(updated.staff.ownerId, actor);
 });
+
+test('staff case detail uses its authorized endpoint and preserves the revision and assignee', async () => {
+  let result = { id, subject: 'Synthetic support request', body: 'Please review this booking issue.', bookingId: null,
+    status: 'resolved', revision: 3, createdAt, assetIds: [], ownerId: key, assigneeId: actor };
+  const client = makeConnectedSupport(async (path, options) => {
+    equal(path, 'admin/cases/' + id);
+    deepEqual(options, { signal });
+    return result;
+  });
+  const detail = await client.detail(id, signal, true);
+  equal(detail.revision, 3);
+  equal(detail.staff.assigneeId, actor);
+
+  result = { ...result, id: key };
+  await rejects(client.detail(id, signal, true), invalid);
+});

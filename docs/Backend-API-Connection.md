@@ -14,6 +14,12 @@ Simultaneous refresh requests share one operation. Cookie-changing actions are s
 
 The main UI restores on startup, renders the returned account, and sends role changes to the server. Route-level permissions remain enforced by the backend. Other workflows should add validated business clients over `createApiTransport`, with loading, empty and failure states. Binary media and PDF downloads require their own private capability flow; the JSON transport is not a file uploader.
 
+## Live booking messages
+
+The open booking conversation connects to the configured API origin on `/api/v1/chat/socket.io`. Socket.IO authenticates with the current in-memory access token and joins the booking only after the server checks access. A confirmed subscription shows **Live messages**. Each message notification triggers a read through the authenticated HTTP endpoint. Message submission, quotation actions and history also use HTTP.
+
+The conversation refreshes every 15 seconds while visible and offers **Refresh conversation**. This keeps history usable when a preview proxy cannot carry WebSocket upgrades. Verify the browser label and delivery through the actual deployment before treating the proxy as WebSocket-capable.
+
 ## Verification
 
 Run `npm test`, `npm run typecheck` and `npm run build`. GitHub checks use Node 24.22.1 and pnpm 10.34.3, with Git LFS assets checked out for embedded-font PDF tests. The existing project tooling also lists Node 22; the connection work was locally checked on the backend's Node 24 runtime.
