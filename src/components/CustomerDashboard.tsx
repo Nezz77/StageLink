@@ -18,12 +18,13 @@ import BrowseArtistsPage from './BrowseArtistsPage';
 import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
 import ConnectedMarketplace from './ConnectedMarketplace';
 import ConnectedBookings from './ConnectedBookings';
+import ConnectedEventBriefs from './ConnectedEventBriefs';
 import ConnectedCustomerPaymentHistory from './ConnectedCustomerPaymentHistory';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 import { checkoutReturnOrder } from '../lib/connectedBookingPayments';
 import type { Enquiry } from '../lib/connectedEnquiries';
 
-type CustomerTab = 'home' | 'saved' | 'booking' | 'payments' | 'profile' | 'browse' | 'equipment' | 'support';
+type CustomerTab = 'home' | 'saved' | 'booking' | 'payments' | 'profile' | 'browse' | 'equipment' | 'support' | 'event-briefs';
 type SpotlightListing = {
   id: string;
   name: string;
@@ -121,13 +122,17 @@ export default function CustomerDashboard({ onOpenChat, onOpenEnquiry, onOpenBoo
   const connectedBooking = backend.connected && activeTab === 'booking' && backend.account;
   const connectedPaymentHistory = backend.connected && activeTab === 'payments' && backend.account;
   const connectedSupport = backend.connected && activeTab === 'support' && backend.account;
-  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking || connectedPaymentHistory || connectedSupport));
-  return <DashboardShell controls={roleControl} role="customer" navItems={navItems} activeTab={activeTab} connectedContent={connectedContent}
+  const briefAccount = backend.connected && backend.account?.activeRole === 'customer' ? backend.account : null;
+  const connectedBriefs = activeTab === 'event-briefs' && briefAccount;
+  const workspaceNav = briefAccount ? [...navItems, { id: 'event-briefs', label: 'Event briefs', icon: Icon.FileText }] : navItems;
+  const connectedContent = backend.connected && (marketplaceView !== null || Boolean(connectedBooking || connectedPaymentHistory || connectedSupport || connectedBriefs));
+  return <DashboardShell controls={roleControl} role="customer" navItems={workspaceNav} activeTab={activeTab} connectedContent={connectedContent}
     onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')}>
     {connectedBooking ? <ConnectedBookings key={connectedBooking.id} accountId={connectedBooking.id} onBrowse={() => navigate('home')}
       paymentReturnId={paymentReturnId} onDismissPaymentReturn={dismissPaymentReturn} />
     : connectedPaymentHistory ? <ConnectedCustomerPaymentHistory key={connectedPaymentHistory.id} onBookings={() => navigate('booking')} />
     : connectedSupport ? <ConnectedSupport key={connectedSupport.id} account={connectedSupport} initialCaseId={supportCaseId} onBookings={() => navigate('booking')} />
+    : connectedBriefs ? <ConnectedEventBriefs key={connectedBriefs.id} account={connectedBriefs} onViewBookings={() => navigate('booking')} />
     : backend.connected && marketplaceView ? <ConnectedMarketplace key={backend.account?.id} view={marketplaceView}
       onBrowse={() => navigate('home')} onViewBookings={() => navigate('booking')} onOpenEnquiry={onOpenEnquiry} />
     : <div key={activeTab} className="animate-slide-up">

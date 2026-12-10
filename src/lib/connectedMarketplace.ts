@@ -48,6 +48,14 @@ export function createMarketplaceApi(
 ) {
   const catalog = createApiTransport(origin, send, 'same-origin');
   return {
+    async gig(id: string, expectedVersion: number, signal: AbortSignal): Promise<CatalogItem> {
+      if (!uuid.test(id) || !Number.isInteger(expectedVersion) || expectedVersion < 1) throw invalid();
+      const row = apiObject(await catalog.request('listings/' + id, { signal }));
+      if (row.id !== id || row.version !== expectedVersion) {
+        throw new ApiError(409, 'LISTING_VERSION_CHANGED', 'The listing changed. Find updated recommendations.');
+      }
+      return catalogItem('gig', row);
+    },
     async feed(signal: AbortSignal): Promise<PublicCatalogFeed> {
       const { gigs, rentals, totals } = apiObject(await catalog.request('public/feed', { signal }));
       const { gigs: gigCount, rentals: rentalCount } = apiObject(totals);
