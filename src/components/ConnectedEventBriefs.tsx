@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { configuredSessionApi, type ApiAccount } from '../lib/apiSession';
 import { ApiError } from '../lib/apiTransport';
-import { connectedEventBriefs, type EventBrief, type EventBriefInput, type EventRecommendation } from '../lib/connectedEventBriefs';
+import { connectedEventBriefs, type EventBrief, type EventBriefInput, type EventRecommendation, type EventRentalRecommendationItem } from '../lib/connectedEventBriefs';
 import { connectedMarketplace, type CatalogItem } from '../lib/connectedMarketplace';
 import { Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 import ConfirmDialog from './ConfirmDialog';
@@ -16,7 +16,7 @@ const api = connectedEventBriefs;
 type Requirement = EventBriefInput['requirements'][number];
 type RequirementRow = Omit<Requirement, 'quantity'> & { key: string; quantity: string };
 type BriefForm = {
-  title: string; description: string; eventDate: string; city: string; budget: string;
+  title: string; description: string; eventDate: string; eventType: string; eventTime: string; city: string; budget: string;
   requirements: RequirementRow[]; useRadius: boolean; latitude: string; longitude: string; radiusKm: string;
 };
 type Match = EventRecommendation['items'][number];
@@ -26,13 +26,14 @@ function formFor(brief?: EventBrief): BriefForm {
   return {
     title: brief?.title ?? '', description: brief?.description ?? '', city: brief?.city ?? '',
     eventDate: brief?.eventDate ?? '', budget: brief ? (brief.budgetMinor / 100).toFixed(2) : '',
+    eventType: brief?.eventType ?? '', eventTime: brief?.eventTime ?? '',
     requirements: brief?.requirements.map(item => ({ ...item, key: crypto.randomUUID(), quantity: String(item.quantity) })) ?? [],
     useRadius: Boolean(brief?.location), latitude: String(brief?.location?.latitude ?? ''),
     longitude: String(brief?.location?.longitude ?? ''), radiusKm: String(brief?.location?.radiusKm ?? ''),
   };
 }
 
-function inputFor(form: BriefForm): EventBriefInput {
+function inputFor(form: BriefForm, initial: BriefForm): EventBriefInput {
   const amount = /^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(form.budget.trim());
   const budgetMinor = amount ? Number(amount[1]) * 100 + Number((amount[2] ?? '').padEnd(2, '0')) : 0;
   if (budgetMinor < 1 || budgetMinor > 2_147_483_647) {
@@ -40,6 +41,8 @@ function inputFor(form: BriefForm): EventBriefInput {
   }
   const title = form.title.trim(), description = form.description.trim(), city = form.city.trim();
   if (!title || !description || !city || !form.eventDate) throw new Error('Enter an event title, description, city and date.');
+  const eventType = form.eventType.trim();
+  const eventTime = form.eventTime;
   const requirements = form.requirements.map(({ category, description: text, quantity: raw }) => {
     const description = text.trim(), quantity = Number(raw);
     if (!description || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
@@ -57,7 +60,11 @@ function inputFor(form: BriefForm): EventBriefInput {
     }
     location = { latitude, longitude, radiusKm };
   }
-  return { title, description, city, eventDate: form.eventDate, budgetMinor, requirements, location };
+  return {
+    title, description, city, eventDate: form.eventDate, budgetMinor, requirements, location,
+    ...(eventType !== initial.eventType ? { eventType: eventType || null } : {}),
+    ...(eventTime !== initial.eventTime ? { eventTime: eventTime || null } : {}),
+  };
 }
 
 const categories: Record<Requirement['category'], string> = { artist: 'Artist', equipment: 'Equipment', venue: 'Venue' };
@@ -76,8 +83,10 @@ function BriefEditor({ form, setForm, busy, revision, dirty, error, onSave, onCa
     <form onSubmit={onSave}>
       <fieldset className="min-w-0" disabled={busy}>
         <label className="mg-field">Event title<input ref={title} required maxLength={120} value={form.title} onChange={event => field('title', event.target.value)} /></label>
+        <label className="mg-field">Event type (optional)<input maxLength={80} value={form.eventType} onChange={event => field('eventType', event.target.value)} /></label>
         <label className="mg-field">Description<textarea required maxLength={2000} rows={4} value={form.description} onChange={event => field('description', event.target.value)} /></label>
         <label className="mg-field">Event date<input type="date" required value={form.eventDate} onChange={event => field('eventDate', event.target.value)} /></label>
+        <label className="mg-field">Start time (Sri Lanka, optional)<input type="time" value={form.eventTime} onChange={event => field('eventTime', event.target.value)} /></label>
         <label className="mg-field">City<input required maxLength={100} value={form.city} onChange={event => field('city', event.target.value)} /></label>
         <label className="mg-field">Budget (LKR)<input required inputMode="decimal" maxLength={11} value={form.budget} onChange={event => field('budget', event.target.value)} /></label>
         <fieldset>
@@ -130,6 +139,24 @@ function MatchedListing({ match, listing, onBook }: { match: Match; listing?: Ca
   </article>;
 }
 
+function MatchedRental({ match, disabled, onBook }: {
+  match: EventRentalRecommendationItem; disabled: boolean; onBook: () => void;
+}) {
+  const label = match.kind === 'bundle' ? 'Equipment package' : 'Equipment rental';
+  const count = match.matchedRequirements;
+  const unit = match.kind === 'bundle' ? 'package' : 'unit';
+  return <article className="pw-panel pw-review m4-saved-card">
+    <h4>{match.title}</h4>
+    {match.currentVersion ? <>
+      <p>{label}{match.city ? ' · ' + match.city : ''} · {count} matching {count === 1 ? 'requirement' : 'requirements'}</p>
+      <p>{formatBudget(match.priceMinor)} for {match.quantity} {unit}{match.quantity === 1 ? '' : 's'} · Score {match.score.toFixed(1)} of 100</p>
+      <p>{match.rating === null ? 'No ratings yet' : match.rating.toFixed(1) + ' / 5'} · {match.reviewCount} {match.reviewCount === 1 ? 'review' : 'reviews'}</p>
+      <button type="button" className="btn-ghost" disabled={disabled}
+        aria-label={'Check rental availability · ' + match.title} onClick={onBook}>Check rental availability</button>
+    </> : <p>This listing has changed or is unavailable. Run recommendations again for current listings.</p>}
+  </article>;
+}
+
 export default function ConnectedEventBriefs({ account, onViewBookings }: { account: ApiAccount; onViewBookings: () => void }) {
   const [page, setPage] = useState<{ items: EventBrief[]; nextCursor: string | null } | null>(null);
   const [selected, setSelected] = useState<EventBrief | null>(null);
@@ -137,8 +164,8 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   const [deleteTarget, setDeleteTarget] = useState<EventBrief | null>(null);
   const [genres, setGenres] = useState('');
   const [recommendations, setRecommendations] = useState<Recommendations | null>(null);
-  const [booking, setBooking] = useState<{ listing: CatalogItem; version: number } | null>(null);
-  const [busy, setBusy] = useState<'list' | 'detail' | 'save' | 'delete' | 'recommend' | null>(null);
+  const [booking, setBooking] = useState<{ listing: CatalogItem; version: number; rentalQuantity?: number } | null>(null);
+  const [busy, setBusy] = useState<'list' | 'detail' | 'save' | 'delete' | 'recommend' | 'rental' | null>(null);
   const [issue, setIssue] = useState<{ message: string; conflict?: boolean } | null>(null);
   const [notice, setNotice] = useState('');
   const operation = useRef<AbortController | null>(null);
@@ -148,6 +175,7 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   const newButton = useRef<HTMLButtonElement>(null);
   const dirty = Boolean(editor && JSON.stringify(editor.initial) !== JSON.stringify(editor.form));
   const guard = useDraftGuard(dirty, 'Save your changes to this brief or discard them before continuing.');
+  const hasEquipment = selected?.requirements.some(item => item.category === 'equipment');
 
   const perform = useCallback(async <T,>(kind: NonNullable<typeof busy>, request: (signal: AbortSignal) => Promise<T>, provide: (result: T) => void) => {
     const current = () => {
@@ -217,7 +245,7 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
     event.preventDefault();
     if (!api || !editor) return;
     let input: EventBriefInput;
-    try { input = inputFor(editor.form); }
+    try { input = inputFor(editor.form, editor.initial); }
     catch (error) { setIssue({ message: error instanceof Error ? error.message : 'Check your event details.' }); return; }
     const target = editor.target;
     void perform('save', signal => target ? api.update(target.id, target.revision, input, signal) : api.create(input, signal), brief => {
@@ -263,8 +291,27 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
     }, result => {
       recommendationAttempt.current = null;
       setRecommendations(result);
-      setNotice(result.run.items.length ? 'Artist recommendations ready.' : 'No published artists matched this brief.');
+      setNotice(result.run.rentalItems?.length ? 'Recommendations ready.'
+        : result.run.items.length ? 'Artist recommendations ready.' : 'No published artists matched this brief.');
     });
+  }
+
+  function openRental(match: EventRentalRecommendationItem) {
+    const marketplace = connectedMarketplace;
+    if (!api || !marketplace || !selected || !match.currentVersion || !account.emailVerified ||
+      recommendations?.run.briefId !== selected.id || recommendations.run.briefRevision !== selected.revision) return;
+    const brief = selected;
+    void perform('rental', async signal => {
+      const latest = await api.get(brief.id, signal);
+      if (latest.revision !== brief.revision) {
+        throw new ApiError(409, 'REVISION_CONFLICT', 'Reload the event brief before opening this rental.');
+      }
+      const listing = await marketplace.rental(match.listingId, match.version, signal);
+      if (listing.rental?.kind !== match.kind || listing.priceMinor * match.quantity !== match.priceMinor) {
+        throw new ApiError(409, 'LISTING_VERSION_CHANGED', 'The listing changed. Find updated recommendations.');
+      }
+      return listing;
+    }, listing => setBooking({ listing, version: match.version, rentalQuantity: match.quantity }));
   }
 
   if (!api) return <div className="mg-page"><Notice error>Event briefs are unavailable. Check the StageLink connection.</Notice></div>;
@@ -301,7 +348,8 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
         })} onReload={issue?.conflict && editor.target ? () => requestDashboardNavigation(() => openBrief(editor.target!.id, true)) : undefined}
       /> : selected ? <Panel className="mg-case-detail">
         <h2 tabIndex={-1} ref={detailHeading} className="break-words">{selected.title}</h2>
-        <p>{formatDate(selected.eventDate)} · {selected.city} · {formatBudget(selected.budgetMinor)}</p>
+        <p>{formatDate(selected.eventDate)}{selected.eventTime ? ' · ' + selected.eventTime + ' Sri Lanka time' : ''} · {selected.city} · {formatBudget(selected.budgetMinor)}</p>
+        {selected.eventType && <p className="break-words">{selected.eventType}</p>}
         <p>{selected.description}</p>
         {selected.location && <p>Location preference · {selected.location.radiusKm} km from {selected.location.latitude}, {selected.location.longitude}.</p>}
         {!!selected.requirements.length && <>
@@ -319,19 +367,30 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
             placeholder="Jazz, acoustic" onChange={event => { setGenres(event.target.value); resetRecommendations(); }} /></label>
           {!account.emailVerified && <p>Verify your email to request recommendations.</p>}
           <button type="submit" className="btn-primary" disabled={busy !== null || !account.emailVerified}>
-            {busy === 'recommend' ? 'Finding artists…' : 'Find artists'}
+            {hasEquipment ? busy === 'recommend' ? 'Finding matches…' : 'Find matches'
+              : busy === 'recommend' ? 'Finding artists…' : 'Find artists'}
           </button>
         </form>
         {recommendations && <div className="mg-case-list">
           {recommendations.run.items.map(match => <MatchedListing key={match.gigId} match={match}
             listing={recommendations.listings.get(match.gigId)} onBook={listing => setBooking({ listing, version: match.version })} />)}
         </div>}
+        {hasEquipment && recommendations?.run.rentalItems && <section aria-label="Rental recommendations">
+          <h3>Rental recommendations</h3>
+          {recommendations.run.rentalItems.length ? <>
+            <p>One-day estimates exclude security deposits. Check exact times and stock before requesting a booking.</p>
+            {busy === 'rental' && <p role="status">Checking the rental listing…</p>}
+            <div className="mg-case-list">{recommendations.run.rentalItems.map(match => <MatchedRental key={match.listingId}
+              match={match} disabled={busy !== null || !account.emailVerified || !connectedMarketplace} onBook={() => openRental(match)} />)}</div>
+          </> : <p>No equipment or packages matched the requirements, date and budget.</p>}
+        </section>}
       </Panel> : <Panel><Empty title="Select a brief or create one." /></Panel>}
     </div>
     {deleteTarget && <ConfirmDialog title="Delete this event brief?" confirm="Delete brief" onClose={() => setDeleteTarget(null)}
       onConfirm={() => remove(deleteTarget)}>Delete “{deleteTarget.title}” and its recommendation history.</ConfirmDialog>}
     {booking && <ConnectedBookingRequest key={booking.listing.targetId + ':' + booking.version}
-      item={booking.listing} expectedGigVersion={booking.version} attempts={bookingAttempts.current}
+      item={booking.listing} expectedGigVersion={booking.listing.kind === 'gig' ? booking.version : undefined}
+      initialRentalQuantity={booking.rentalQuantity} attempts={bookingAttempts.current}
       onClose={() => setBooking(null)} onViewBookings={() => { setBooking(null); onViewBookings(); }} />}
     {guard}
   </div>;

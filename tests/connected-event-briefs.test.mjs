@@ -87,6 +87,23 @@ test('event brief pages preserve cursor order and reject duplicates or unavailab
   await assert.rejects(api.list(), invalid);
 });
 
+test('event briefs read, save and explicitly clear optional event type and local start time', async () => {
+  let response = { ...brief, eventType: 'Community concert', eventTime: '18:30' };
+  const sent = [];
+  const api = makeConnectedEventBriefs(async (_path, options) => { sent.push(options.body); return response; });
+  const created = await api.create({ ...input, eventType: response.eventType, eventTime: response.eventTime });
+  assert.equal(created.eventType, 'Community concert');
+  assert.equal(created.eventTime, '18:30');
+  assert.equal(sent[0].eventType, 'Community concert');
+  assert.equal(sent[0].eventTime, '18:30');
+  response = { ...response, revision: 2, eventTime: null };
+  assert.deepEqual(await api.update(id, 1, { eventTime: null }), response);
+  assert.equal(sent[1].eventTime, null);
+  assert.equal('eventType' in sent[1], false);
+  response = { ...brief, eventTime: '24:00' };
+  await assert.rejects(api.get(id), invalid);
+});
+
 test('brief mutations propagate server validation and reject mismatched response identities and revisions', async () => {
   const stale = new ApiError(409, 'REVISION_CONFLICT', 'Reload the event brief before changing it.');
   const invalidInput = new ApiError(400, 'INVALID_EVENT_BRIEF', 'Check the event date, LKR budget, and requirements.');
@@ -149,4 +166,30 @@ test('recommendations reject changed run provenance, unsupported ranking, and du
   await assert.rejects(api.recommendation(runId), invalid);
   response = { ...run, items: [{ ...item, currentVersion: 'false' }] };
   await assert.rejects(api.recommendation(runId), invalid);
+});
+
+test('rental estimates extend weighted artist results and preserve version and matching details', async () => {
+  const rental = {
+    listingId: uuid(51), version: 4, currentVersion: true, kind: 'bundle', title: 'Event spotlight package',
+    score: 90.2, priceMinor: 120_000, quantity: 2, matchedRequirements: 1, city: 'Colombo', rating: 4.7, reviewCount: 3,
+  };
+  let response = run;
+  const api = makeConnectedEventBriefs(async () => response);
+  assert.deepEqual(await api.recommendation(runId, signal), run, 'The prior API response remains supported.');
+  response = { ...run, rentalItems: [rental] };
+  assert.deepEqual(await api.recommend(id, 2, requestKey), response);
+  response = { ...run, rentalItems: [{ ...rental, currentVersion: false }] };
+  assert.deepEqual(await api.recommendation(runId), response);
+  response = { ...run, rentalItems: [] };
+  assert.deepEqual(await api.recommendation(runId), response);
+
+  for (const rentalItems of [
+    null, [rental, { ...rental, version: 5 }], [rental, rental, rental, rental],
+    [{ ...rental, listingId: '../catalog' }], [{ ...rental, kind: 'venue' }],
+    [{ ...rental, currentVersion: 'false' }], [{ ...rental, quantity: 0 }],
+    [{ ...rental, priceMinor: 1.5 }], [{ ...rental, matchedRequirements: 26 }],
+  ]) {
+    response = { ...run, rentalItems };
+    await assert.rejects(api.recommendation(runId), invalid);
+  }
 });
