@@ -47,15 +47,20 @@ export function createMarketplaceApi(
   origin: string, authenticated: (path: string, options?: ApiRequest) => Promise<unknown>, send: typeof fetch = fetch,
 ) {
   const catalog = createApiTransport(origin, send, 'same-origin');
+  async function currentListing(kind: CatalogKind, id: string, expectedVersion: number, signal: AbortSignal) {
+    if (!uuid.test(id) || !Number.isInteger(expectedVersion) || expectedVersion < 1) throw invalid();
+    const resource = kind === 'gig' ? 'listings' : 'rentals';
+    const row = apiObject(await catalog.request(resource + '/' + id, { signal }));
+    if (row.id !== id || row.version !== expectedVersion) {
+      throw new ApiError(409, 'LISTING_VERSION_CHANGED', 'The listing changed. Find updated recommendations.');
+    }
+    const item = catalogItem(kind, row);
+    if (kind === 'rental' && !item.rental) throw invalid();
+    return item;
+  }
   return {
-    async gig(id: string, expectedVersion: number, signal: AbortSignal): Promise<CatalogItem> {
-      if (!uuid.test(id) || !Number.isInteger(expectedVersion) || expectedVersion < 1) throw invalid();
-      const row = apiObject(await catalog.request('listings/' + id, { signal }));
-      if (row.id !== id || row.version !== expectedVersion) {
-        throw new ApiError(409, 'LISTING_VERSION_CHANGED', 'The listing changed. Find updated recommendations.');
-      }
-      return catalogItem('gig', row);
-    },
+    gig: (id: string, expectedVersion: number, signal: AbortSignal) => currentListing('gig', id, expectedVersion, signal),
+    rental: (id: string, expectedVersion: number, signal: AbortSignal) => currentListing('rental', id, expectedVersion, signal),
     async feed(signal: AbortSignal): Promise<PublicCatalogFeed> {
       const { gigs, rentals, totals } = apiObject(await catalog.request('public/feed', { signal }));
       const { gigs: gigCount, rentals: rentalCount } = apiObject(totals);

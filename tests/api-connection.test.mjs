@@ -25,6 +25,37 @@ test('catalog requests send browser credentials only to their own origin', async
   ]);
 });
 
+test('a rental recommendation opens only the exact current public booking selection', async () => {
+  const id = '00000000-0000-4000-8000-000000000003';
+  const row = { id, version: 5, title: 'Concert spotlight kit', kind: 'bundle', currency: 'LKR', dailyRateMinor: 120_000,
+    hourlyRateMinor: null, weeklyRateMinor: 700_000, venueCapacity: null,
+    storefront: { displayName: 'Stage rentals', city: 'Colombo' },
+  };
+  let response = row;
+  let requests = 0;
+  const { signal } = new AbortController();
+  const marketplace = createMarketplaceApi(origin, () => assert.fail('A catalog read must not use the account session.'), async (url, init) => {
+    requests++;
+    assert.equal(url.href, origin + '/api/v1/rentals/' + id);
+    assert.equal(init.method, 'GET');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(new Headers(init.headers).get('Authorization'), null);
+    return json(response);
+  });
+  const found = await marketplace.rental(id, 5, signal);
+  assert.deepEqual(found, { kind: 'rental', targetId: id, title: row.title, provider: row.storefront.displayName,
+    city: row.storefront.city, priceMinor: 120_000, rental: { kind: 'bundle', version: 5, venueCapacity: null,
+      rates: [{ unit: 'day', amountMinor: 120_000 }, { unit: 'week', amountMinor: 700_000 }] } });
+  response = { ...row, version: 6 };
+  await assert.rejects(marketplace.rental(id, 5, signal), { code: 'LISTING_VERSION_CHANGED' });
+  response = { ...row, id: user.id };
+  await assert.rejects(marketplace.rental(id, 5, signal), { code: 'LISTING_VERSION_CHANGED' });
+  response = { ...row, dailyRateMinor: 0 };
+  await assert.rejects(marketplace.rental(id, 5, signal), { code: 'INVALID_API_RESPONSE' });
+  await assert.rejects(marketplace.rental('../catalog', 5, signal), { code: 'INVALID_API_RESPONSE' });
+  assert.equal(requests, 4);
+});
+
 test('shared API transport confines credentials to a canonical trusted API origin and safe paths', async () => {
   for (const value of ['https://u:p@api.example.test', origin + '?token=secret', origin + '/api', 'http://example.test', 'file:///tmp/test']) assert.equal(parseApiOrigin(value), null);
   assert.equal(parseApiOrigin('http://localhost:4000/'), 'http://localhost:4000');

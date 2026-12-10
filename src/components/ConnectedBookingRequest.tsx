@@ -16,8 +16,9 @@ const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR
 const displayMoney = (amount: number) => money.format(amount / 100);
 const safeMessage = (error: unknown) => error instanceof ApiError ? error.message : 'The booking request could not be completed. Try again.';
 
-export default function ConnectedBookingRequest({ item, attempts, onClose, onViewBookings, expectedGigVersion }: {
+export default function ConnectedBookingRequest({ item, attempts, onClose, onViewBookings, expectedGigVersion, initialRentalQuantity = 1 }: {
   item: CatalogItem; attempts: Map<string, string>; onClose: () => void; onViewBookings: () => void; expectedGigVersion?: number;
+  initialRentalQuantity?: number;
 }) {
   const { account } = useBackendAccount();
   const rental = item.rental;
@@ -30,7 +31,7 @@ export default function ConnectedBookingRequest({ item, attempts, onClose, onVie
   const [addonIds, setAddonIds] = useState<string[]>([]);
   const [unit, setUnit] = useState<RentalUnit>(rental?.rates.find(rate => rate.unit === 'day')?.unit ?? 'day');
   const [periods, setPeriods] = useState('1');
-  const [units, setUnits] = useState('1');
+  const [units, setUnits] = useState(String(initialRentalQuantity));
   const [guests, setGuests] = useState('1');
   const [waiting, setWaiting] = useState<'check' | 'submit' | null>(null);
   const [error, setError] = useState('');
