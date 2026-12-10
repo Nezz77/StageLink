@@ -16,8 +16,8 @@ const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR
 const displayMoney = (amount: number) => money.format(amount / 100);
 const safeMessage = (error: unknown) => error instanceof ApiError ? error.message : 'The booking request could not be completed. Try again.';
 
-export default function ConnectedBookingRequest({ item, attempts, onClose, onViewBookings }: {
-  item: CatalogItem; attempts: Map<string, string>; onClose: () => void; onViewBookings: () => void;
+export default function ConnectedBookingRequest({ item, attempts, onClose, onViewBookings, expectedGigVersion }: {
+  item: CatalogItem; attempts: Map<string, string>; onClose: () => void; onViewBookings: () => void; expectedGigVersion?: number;
 }) {
   const { account } = useBackendAccount();
   const rental = item.rental;
@@ -44,12 +44,16 @@ export default function ConnectedBookingRequest({ item, attempts, onClose, onVie
     const abort = new AbortController();
     setListingError('');
     connectedBookingRequests.gig(item.targetId, abort.signal).then(detail => {
-      if (!abort.signal.aborted) setGig(detail);
+      if (abort.signal.aborted) return;
+      if (expectedGigVersion !== undefined && detail.version !== expectedGigVersion) {
+        setGig(null);
+        setListingError('This listing changed. Close this window and find updated recommendations.');
+      } else setGig(detail);
     }).catch(issue => {
       if (!abort.signal.aborted) setListingError(safeMessage(issue));
     });
     return () => abort.abort();
-  }, [item.kind, item.targetId, loadAttempt, verifiedCustomer]);
+  }, [item.kind, item.targetId, loadAttempt, verifiedCustomer, expectedGigVersion]);
 
   useEffect(() => () => controller.current?.abort(), []);
 
