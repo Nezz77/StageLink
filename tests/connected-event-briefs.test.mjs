@@ -193,3 +193,56 @@ test('rental estimates extend weighted artist results and preserve version and m
     await assert.rejects(api.recommendation(runId), invalid);
   }
 });
+
+test('recommendation capability discovery uses the authenticated client and hides missing providers', async () => {
+  const calls = [];
+  let reply = { semanticProvider: 'gemini' };
+  const api = makeConnectedEventBriefs(async (path, options) => {
+    calls.push([path, options]);
+    if (reply instanceof Error) throw reply;
+    return reply;
+  });
+  assert.equal(await api.recommendationProvider(signal), 'gemini');
+  assert.deepEqual(calls, [['recommendations/capabilities', { signal }]]);
+  reply = { semanticProvider: 'openai' };
+  assert.equal(await api.recommendationProvider(), 'openai');
+
+  for (const unavailable of [
+    { semanticProvider: null }, {}, null, { semanticProvider: 'new-provider' },
+    new ApiError(404, 'NOT_FOUND', 'The capability is not available.'),
+    new ApiError(0, 'API_UNAVAILABLE', 'StageLink could not be reached.'),
+  ]) {
+    reply = unavailable;
+    assert.equal(await api.recommendationProvider(), null);
+  }
+});
+
+test('explicit provider consent requests semantic ranking and accepts a weighted fallback', async () => {
+  const calls = [];
+  let response = run;
+  const api = makeConnectedEventBriefs(async (path, options) => {
+    calls.push([path, options]);
+    return response;
+  });
+  assert.deepEqual(await api.recommend(id, 2, requestKey, ['Acoustic'], signal, 'gemini'), run);
+  assert.deepEqual(calls, [['event-posts/' + id + '/recommendations', {
+    method: 'POST', body: {
+      expectedRevision: 2, requestKey, genres: ['Acoustic'], useSemantic: true, semanticProvider: 'gemini',
+    }, signal,
+  }]]);
+  await assert.rejects(api.recommend(id, 2, requestKey, [], signal, 'unconfirmed'), { code: 'INVALID_EVENT_BRIEF' });
+  assert.equal(calls.length, 1);
+
+  const provenance = { model: 'gemini-embedding-2', listingInputVersion: 'published_gig_v1',
+    briefInputVersion: 'brief_title_description_v1', semanticWeight: 30 };
+  response = { ...run, method: 'semantic_hybrid_v1', semantic: { ...provenance, internal: 'omit' } };
+  const expected = { ...run, method: 'semantic_hybrid_v1', semantic: provenance };
+  assert.deepEqual(await api.recommend(id, 2, requestKey, ['Acoustic'], signal, 'gemini'), expected);
+  assert.deepEqual(await api.recommendation(runId), expected);
+  await assert.rejects(api.recommend(id, 2, requestKey), invalid, 'Weighted requests cannot accept unsolicited AI ranking.');
+
+  response = { ...run, semantic: provenance };
+  await assert.rejects(api.recommendation(runId), invalid, 'Weighted results cannot claim AI provenance.');
+  response = { ...expected, semantic: { ...provenance, semanticWeight: 120 } };
+  await assert.rejects(api.recommendation(runId), invalid);
+});

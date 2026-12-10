@@ -43,12 +43,22 @@ export type EventRentalRecommendationItem = Omit<EventRecommendationItem, 'gigId
   quantity: number;
   matchedRequirements: number;
 };
-export type EventRecommendation = {
+export type EventRecommendationProvider = 'gemini' | 'openai';
+type EventRecommendationProvenance = {
+  model: string;
+  listingInputVersion: string;
+  briefInputVersion: string;
+  semanticWeight: number;
+};
+type RecommendationRanking =
+  | { method: 'weighted_catalog_v1'; semantic?: never }
+  | { method: 'semantic_hybrid_v1'; semantic: EventRecommendationProvenance };
+
+export type EventRecommendation = RecommendationRanking & {
   id: string;
   briefId: string;
   briefRevision: number;
   weightsRevision: number;
-  method: 'weighted_catalog_v1';
   currency: 'LKR';
   createdAt: string;
   items: EventRecommendationItem[];
@@ -139,15 +149,27 @@ function parseRentalItems(value: unknown): EventRentalRecommendationItem[] {
   return items;
 }
 
+const isRecommendationProvider = (value: unknown): value is EventRecommendationProvider =>
+  value === 'gemini' || value === 'openai';
+
+function parseRanking(method: unknown, semantic: unknown): RecommendationRanking {
+  if (method === 'weighted_catalog_v1' && semantic === undefined) return { method };
+  if (method !== 'semantic_hybrid_v1') throw invalid();
+  const { model, listingInputVersion, briefInputVersion, semanticWeight } = apiObject(semantic);
+  if (!hasText(model, 120) || !hasText(listingInputVersion, 120) || !hasText(briefInputVersion, 120) ||
+      !inRange(semanticWeight, 1, 100)) throw invalid();
+  return { method, semantic: { model, listingInputVersion, briefInputVersion, semanticWeight } };
+}
+
 function parseRecommendation(value: unknown): EventRecommendation {
-  const { id, briefId, briefRevision, weightsRevision, method, currency, createdAt, items, rentalItems } = apiObject(value);
+  const { id, briefId, briefRevision, weightsRevision, method, semantic, currency, createdAt, items, rentalItems } = apiObject(value);
   if (!isId(id) || !isId(briefId) || !int(briefRevision, 1, maxRevision) || !int(weightsRevision, 1, maxRevision) ||
-      method !== 'weighted_catalog_v1' || currency !== 'LKR' || !timestamp(createdAt) ||
-      !Array.isArray(items) || items.length > 3) throw invalid();
+      currency !== 'LKR' || !timestamp(createdAt) || !Array.isArray(items) || items.length > 3) throw invalid();
   const results = items.map(parseRecommendationItem);
   if (new Set(results.map(item => item.gigId)).size !== results.length) throw invalid();
-  return { id: id.toLowerCase(), briefId: briefId.toLowerCase(), briefRevision, weightsRevision, method, currency,
-    createdAt, items: results, ...(rentalItems === undefined ? {} : { rentalItems: parseRentalItems(rentalItems) }) };
+  return { id: id.toLowerCase(), briefId: briefId.toLowerCase(), briefRevision, weightsRevision, currency,
+    createdAt, items: results, ...parseRanking(method, semantic),
+    ...(rentalItems === undefined ? {} : { rentalItems: parseRentalItems(rentalItems) }) };
 }
 
 function briefBody(input: Partial<EventBriefInput>) {
@@ -202,15 +224,27 @@ export function makeConnectedEventBriefs(request: (path: string, options?: ApiRe
       }));
       if (response.deleted !== true) throw invalid();
     },
-    async recommend(id: string, expectedRevision: number, requestKey: string, genres?: string[], signal?: AbortSignal) {
+    async recommendationProvider(signal?: AbortSignal): Promise<EventRecommendationProvider | null> {
+      try {
+        const { semanticProvider } = apiObject(await request('recommendations/capabilities', { signal }));
+        return isRecommendationProvider(semanticProvider) ? semanticProvider : null;
+      } catch {
+        // Older deployments can still provide weighted recommendations.
+        return null;
+      }
+    },
+    async recommend(id: string, expectedRevision: number, requestKey: string, genres?: string[], signal?: AbortSignal,
+      semanticProvider?: EventRecommendationProvider) {
       const briefId = idForRequest(id);
+      if (semanticProvider !== undefined && !isRecommendationProvider(semanticProvider)) throw invalidRequest();
       const result = parseRecommendation(await request('event-posts/' + briefId + '/recommendations', {
         method: 'POST', body: {
-          expectedRevision: revisionForRequest(expectedRevision), requestKey: idForRequest(requestKey),
-          genres, useSemantic: false,
+          expectedRevision: revisionForRequest(expectedRevision), requestKey: idForRequest(requestKey), genres,
+          ...(semanticProvider ? { useSemantic: true, semanticProvider } : { useSemantic: false }),
         }, signal,
       }));
-      if (result.briefId !== briefId || result.briefRevision !== expectedRevision) throw invalid();
+      if (result.briefId !== briefId || result.briefRevision !== expectedRevision ||
+          (!semanticProvider && result.method === 'semantic_hybrid_v1')) throw invalid();
       return result;
     },
     async recommendation(id: string, signal?: AbortSignal) {

@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { configuredSessionApi, type ApiAccount } from '../lib/apiSession';
 import { ApiError } from '../lib/apiTransport';
-import { connectedEventBriefs, type EventBrief, type EventBriefInput, type EventRecommendation, type EventRentalRecommendationItem } from '../lib/connectedEventBriefs';
+import {
+  connectedEventBriefs, type EventBrief, type EventBriefInput, type EventRecommendation, type EventRecommendationProvider,
+  type EventRentalRecommendationItem,
+} from '../lib/connectedEventBriefs';
 import { connectedMarketplace, type CatalogItem } from '../lib/connectedMarketplace';
 import { Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 import ConfirmDialog from './ConfirmDialog';
@@ -12,6 +15,7 @@ const calendar = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeZon
 const formatBudget = (minor: number) => currency.format(minor / 100);
 const formatDate = (date: string) => calendar.format(new Date(date + 'T00:00:00Z'));
 const api = connectedEventBriefs;
+const providerNames: Record<EventRecommendationProvider, string> = { gemini: 'Google Gemini', openai: 'OpenAI' };
 
 type Requirement = EventBriefInput['requirements'][number];
 type RequirementRow = Omit<Requirement, 'quantity'> & { key: string; quantity: string };
@@ -163,6 +167,11 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   const [editor, setEditor] = useState<{ target: EventBrief | null; initial: BriefForm; form: BriefForm } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EventBrief | null>(null);
   const [genres, setGenres] = useState('');
+  const [semanticProvider, setSemanticProvider] = useState<EventRecommendationProvider | null>(null);
+  const [semanticConsent, setSemanticConsent] = useState<{
+    briefId: string; revision: number; provider: EventRecommendationProvider;
+  } | null>(null);
+  const [capabilityRefresh, setCapabilityRefresh] = useState(0);
   const [recommendations, setRecommendations] = useState<Recommendations | null>(null);
   const [booking, setBooking] = useState<{ listing: CatalogItem; version: number; rentalQuantity?: number } | null>(null);
   const [busy, setBusy] = useState<'list' | 'detail' | 'save' | 'delete' | 'recommend' | 'rental' | null>(null);
@@ -173,9 +182,12 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   const bookingAttempts = useRef(new Map<string, string>());
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const newButton = useRef<HTMLButtonElement>(null);
+  const disclosureId = useId();
   const dirty = Boolean(editor && JSON.stringify(editor.initial) !== JSON.stringify(editor.form));
   const guard = useDraftGuard(dirty, 'Save your changes to this brief or discard them before continuing.');
   const hasEquipment = selected?.requirements.some(item => item.category === 'equipment');
+  const confirmedProvider = selected && semanticConsent?.briefId === selected.id &&
+    semanticConsent.revision === selected.revision && semanticConsent.provider === semanticProvider ? semanticProvider : null;
 
   const perform = useCallback(async <T,>(kind: NonNullable<typeof busy>, request: (signal: AbortSignal) => Promise<T>, provide: (result: T) => void) => {
     const current = () => {
@@ -214,6 +226,17 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
     return () => { operation.current?.abort(); operation.current = null; };
   }, [load]);
   useEffect(() => {
+    if (!api || !account.emailVerified || account.activeRole !== 'customer') return;
+    const abort = new AbortController();
+    void api.recommendationProvider(abort.signal).then(provider => {
+      const user = configuredSessionApi?.snapshot()?.user;
+      if (abort.signal.aborted || user?.id !== account.id || user.activeRole !== 'customer' || !user.emailVerified) return;
+      setSemanticProvider(provider);
+      setSemanticConsent(previous => previous?.provider === provider ? previous : null);
+    });
+    return () => abort.abort();
+  }, [account.id, account.emailVerified, account.activeRole, selected?.id, selected?.revision, capabilityRefresh]);
+  useEffect(() => {
     if (selected && !editor) detailHeading.current?.focus();
   }, [selected?.id, selected?.revision, Boolean(editor)]);
 
@@ -223,6 +246,7 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   }
   function select(brief: EventBrief) {
     setSelected(brief);
+    setSemanticConsent(null);
     setEditor(null);
     resetRecommendations();
     setGenres('');
@@ -237,6 +261,7 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   }
   function editBrief(target: EventBrief | null) {
     const initial = formFor(target ?? undefined);
+    setSemanticConsent(null);
     setIssue(null);
     setNotice('');
     setEditor({ target, initial, form: initial });
@@ -263,6 +288,7 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
     void perform('delete', signal => api.remove(brief.id, brief.revision, signal), () => {
       setPage(previous => previous && { ...previous, items: previous.items.filter(item => item.id !== brief.id) });
       setSelected(null);
+      setSemanticConsent(null);
       resetRecommendations();
       setNotice('Event brief deleted.');
       newButton.current?.focus();
@@ -277,22 +303,49 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
       setIssue({ message: 'Use up to ten comma-separated genres with no more than 40 characters each.' });
       return;
     }
-    const query = JSON.stringify([brief.id, brief.revision, preferences]);
+    const provider = confirmedProvider ?? undefined;
+    const query = JSON.stringify([brief.id, brief.revision, preferences, provider]);
     const key = recommendationAttempt.current?.query === query ? recommendationAttempt.current.key : crypto.randomUUID();
     recommendationAttempt.current = { query, key };
     void perform('recommend', async signal => {
-      const run = await api.recommend(brief.id, brief.revision, key, preferences, signal);
+      let run: EventRecommendation;
+      try {
+        run = await api.recommend(brief.id, brief.revision, key, preferences, signal, provider);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'SEMANTIC_PROVIDER_CONFIRMATION_REQUIRED') {
+          return { status: 'provider-changed' } as const;
+        }
+        if (error instanceof ApiError && error.code === 'RECOMMENDATION_PROCESSING') {
+          return { status: 'processing' } as const;
+        }
+        throw error;
+      }
       const marketplace = connectedMarketplace;
       const usable = marketplace ? run.items.filter(item => item.currentVersion) : [];
       const found = await Promise.allSettled(usable.map(item => marketplace!.gig(item.gigId, item.version, signal)));
       const listings = new Map<string, CatalogItem>();
       for (const result of found) if (result.status === 'fulfilled') listings.set(result.value.targetId, result.value);
-      return { run, listings };
+      return { status: 'ready' as const, run, listings };
     }, result => {
+      if (result.status === 'processing') {
+        setNotice('This recommendation is still being prepared. Try again to check the same request.');
+        return;
+      }
+      if (result.status === 'provider-changed') {
+        resetRecommendations();
+        setSemanticConsent(null);
+        setSemanticProvider(null);
+        setCapabilityRefresh(value => value + 1);
+        setNotice('The AI provider changed. You can use standard ranking or confirm the new provider before trying again.');
+        return;
+      }
       recommendationAttempt.current = null;
-      setRecommendations(result);
-      setNotice(result.run.rentalItems?.length ? 'Recommendations ready.'
-        : result.run.items.length ? 'Artist recommendations ready.' : 'No published artists matched this brief.');
+      setRecommendations({ run: result.run, listings: result.listings });
+      const summary = result.run.rentalItems?.length ? 'Recommendations ready.'
+        : result.run.items.length ? 'Artist recommendations ready.' : 'No published artists matched this brief.';
+      const ranking = provider && result.run.method === 'weighted_catalog_v1' ? ' This run used standard catalog ranking.'
+        : result.run.method === 'semantic_hybrid_v1' ? ' AI-assisted artist ranking was used.' : '';
+      setNotice(summary + ranking);
     });
   }
 
@@ -365,6 +418,20 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
         <form onSubmit={recommend}>
           <label className="mg-field">Preferred genres (optional)<input value={genres} maxLength={420} disabled={busy !== null}
             placeholder="Jazz, acoustic" onChange={event => { setGenres(event.target.value); resetRecommendations(); }} /></label>
+          {account.emailVerified && semanticProvider && <div className="my-3">
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1 shrink-0 accent-violet-500" checked={confirmedProvider !== null}
+                disabled={busy !== null} aria-describedby={disclosureId}
+                onChange={event => {
+                  setSemanticConsent(event.target.checked
+                    ? { briefId: selected.id, revision: selected.revision, provider: semanticProvider } : null);
+                  setNotice('');
+                }} />
+              Use AI to rank artists (optional)
+            </label>
+            <p id={disclosureId}>If you check this box and request recommendations, StageLink may send only this brief’s title and
+              description to {providerNames[semanticProvider]} to rank artist listings.</p>
+          </div>}
           {!account.emailVerified && <p>Verify your email to request recommendations.</p>}
           <button type="submit" className="btn-primary" disabled={busy !== null || !account.emailVerified}>
             {hasEquipment ? busy === 'recommend' ? 'Finding matches…' : 'Find matches'
