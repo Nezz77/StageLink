@@ -34,6 +34,13 @@ export type EventRecommendationItem = {
   reviewCount: number;
   currentVersion: boolean;
 };
+export type EventRentalRecommendationItem = Omit<EventRecommendationItem, 'gigId'> & {
+  listingId: string;
+  kind: 'equipment' | 'bundle';
+  title: string;
+  quantity: number;
+  matchedRequirements: number;
+};
 export type EventRecommendation = {
   id: string;
   briefId: string;
@@ -43,6 +50,7 @@ export type EventRecommendation = {
   currency: 'LKR';
   createdAt: string;
   items: EventRecommendationItem[];
+  rentalItems?: EventRentalRecommendationItem[];
 };
 
 const maxRevision = 2_147_483_647;
@@ -99,23 +107,41 @@ function parseBrief(value: unknown): EventBrief {
     ...(location === undefined ? {} : { location: parseLocation(location) }) };
 }
 
-function parseRecommendationItem(value: unknown): EventRecommendationItem {
-  const { gigId, version, score, priceMinor, city, rating, reviewCount, currentVersion } = apiObject(value);
-  if (!isId(gigId) || !int(version, 1, maxRevision) || !inRange(score, 0, 100) || !int(priceMinor, 1) ||
+function parseMatch({ version, score, priceMinor, city, rating, reviewCount, currentVersion }: Record<string, unknown>) {
+  if (!int(version, 1, maxRevision) || !inRange(score, 0, 100) || !int(priceMinor, 1) ||
       typeof city !== 'string' || (rating !== null && !inRange(rating, 1, 5)) || !int(reviewCount, 0) ||
       typeof currentVersion !== 'boolean') throw invalid();
-  return { gigId: gigId.toLowerCase(), version, score, priceMinor, city, rating, reviewCount, currentVersion };
+  return { version, score, priceMinor, city, rating, reviewCount, currentVersion };
+}
+
+function parseRecommendationItem(value: unknown): EventRecommendationItem {
+  const row = apiObject(value);
+  if (!isId(row.gigId)) throw invalid();
+  return { gigId: row.gigId.toLowerCase(), ...parseMatch(row) };
+}
+
+function parseRentalItems(value: unknown): EventRentalRecommendationItem[] {
+  if (!Array.isArray(value) || value.length > 3) throw invalid();
+  const items = value.map((value): EventRentalRecommendationItem => {
+    const row = apiObject(value);
+    const { listingId, kind, title, quantity, matchedRequirements } = row;
+    if (!isId(listingId) || (kind !== 'equipment' && kind !== 'bundle') || !hasText(title, 120) ||
+      !int(quantity, 1, 100_000) || !int(matchedRequirements, 1, 25)) throw invalid();
+    return { listingId: listingId.toLowerCase(), kind, title, quantity, matchedRequirements, ...parseMatch(row) };
+  });
+  if (new Set(items.map(item => item.listingId)).size !== items.length) throw invalid();
+  return items;
 }
 
 function parseRecommendation(value: unknown): EventRecommendation {
-  const { id, briefId, briefRevision, weightsRevision, method, currency, createdAt, items } = apiObject(value);
+  const { id, briefId, briefRevision, weightsRevision, method, currency, createdAt, items, rentalItems } = apiObject(value);
   if (!isId(id) || !isId(briefId) || !int(briefRevision, 1, maxRevision) || !int(weightsRevision, 1, maxRevision) ||
       method !== 'weighted_catalog_v1' || currency !== 'LKR' || !timestamp(createdAt) ||
       !Array.isArray(items) || items.length > 3) throw invalid();
   const results = items.map(parseRecommendationItem);
   if (new Set(results.map(item => item.gigId)).size !== results.length) throw invalid();
   return { id: id.toLowerCase(), briefId: briefId.toLowerCase(), briefRevision, weightsRevision, method, currency,
-    createdAt, items: results };
+    createdAt, items: results, ...(rentalItems === undefined ? {} : { rentalItems: parseRentalItems(rentalItems) }) };
 }
 
 function briefBody(input: Partial<EventBriefInput>) {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { configuredSessionApi, type ApiAccount } from '../lib/apiSession';
 import { ApiError } from '../lib/apiTransport';
-import { connectedEventBriefs, type EventBrief, type EventBriefInput, type EventRecommendation } from '../lib/connectedEventBriefs';
+import { connectedEventBriefs, type EventBrief, type EventBriefInput, type EventRecommendation, type EventRentalRecommendationItem } from '../lib/connectedEventBriefs';
 import { connectedMarketplace, type CatalogItem } from '../lib/connectedMarketplace';
 import { Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 import ConfirmDialog from './ConfirmDialog';
@@ -130,6 +130,24 @@ function MatchedListing({ match, listing, onBook }: { match: Match; listing?: Ca
   </article>;
 }
 
+function MatchedRental({ match, disabled, onBook }: {
+  match: EventRentalRecommendationItem; disabled: boolean; onBook: () => void;
+}) {
+  const label = match.kind === 'bundle' ? 'Equipment package' : 'Equipment rental';
+  const count = match.matchedRequirements;
+  const unit = match.kind === 'bundle' ? 'package' : 'unit';
+  return <article className="pw-panel pw-review m4-saved-card">
+    <h4>{match.title}</h4>
+    {match.currentVersion ? <>
+      <p>{label}{match.city ? ' · ' + match.city : ''} · {count} matching {count === 1 ? 'requirement' : 'requirements'}</p>
+      <p>{formatBudget(match.priceMinor)} for {match.quantity} {unit}{match.quantity === 1 ? '' : 's'} · Score {match.score.toFixed(1)} of 100</p>
+      <p>{match.rating === null ? 'No ratings yet' : match.rating.toFixed(1) + ' / 5'} · {match.reviewCount} {match.reviewCount === 1 ? 'review' : 'reviews'}</p>
+      <button type="button" className="btn-ghost" disabled={disabled}
+        aria-label={'Check rental availability · ' + match.title} onClick={onBook}>Check rental availability</button>
+    </> : <p>This listing has changed or is unavailable. Run recommendations again for current listings.</p>}
+  </article>;
+}
+
 export default function ConnectedEventBriefs({ account, onViewBookings }: { account: ApiAccount; onViewBookings: () => void }) {
   const [page, setPage] = useState<{ items: EventBrief[]; nextCursor: string | null } | null>(null);
   const [selected, setSelected] = useState<EventBrief | null>(null);
@@ -137,8 +155,8 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   const [deleteTarget, setDeleteTarget] = useState<EventBrief | null>(null);
   const [genres, setGenres] = useState('');
   const [recommendations, setRecommendations] = useState<Recommendations | null>(null);
-  const [booking, setBooking] = useState<{ listing: CatalogItem; version: number } | null>(null);
-  const [busy, setBusy] = useState<'list' | 'detail' | 'save' | 'delete' | 'recommend' | null>(null);
+  const [booking, setBooking] = useState<{ listing: CatalogItem; version: number; rentalQuantity?: number } | null>(null);
+  const [busy, setBusy] = useState<'list' | 'detail' | 'save' | 'delete' | 'recommend' | 'rental' | null>(null);
   const [issue, setIssue] = useState<{ message: string; conflict?: boolean } | null>(null);
   const [notice, setNotice] = useState('');
   const operation = useRef<AbortController | null>(null);
@@ -148,6 +166,7 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
   const newButton = useRef<HTMLButtonElement>(null);
   const dirty = Boolean(editor && JSON.stringify(editor.initial) !== JSON.stringify(editor.form));
   const guard = useDraftGuard(dirty, 'Save your changes to this brief or discard them before continuing.');
+  const hasEquipment = selected?.requirements.some(item => item.category === 'equipment');
 
   const perform = useCallback(async <T,>(kind: NonNullable<typeof busy>, request: (signal: AbortSignal) => Promise<T>, provide: (result: T) => void) => {
     const current = () => {
@@ -263,8 +282,27 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
     }, result => {
       recommendationAttempt.current = null;
       setRecommendations(result);
-      setNotice(result.run.items.length ? 'Artist recommendations ready.' : 'No published artists matched this brief.');
+      setNotice(result.run.rentalItems?.length ? 'Recommendations ready.'
+        : result.run.items.length ? 'Artist recommendations ready.' : 'No published artists matched this brief.');
     });
+  }
+
+  function openRental(match: EventRentalRecommendationItem) {
+    const marketplace = connectedMarketplace;
+    if (!api || !marketplace || !selected || !match.currentVersion || !account.emailVerified ||
+      recommendations?.run.briefId !== selected.id || recommendations.run.briefRevision !== selected.revision) return;
+    const brief = selected;
+    void perform('rental', async signal => {
+      const latest = await api.get(brief.id, signal);
+      if (latest.revision !== brief.revision) {
+        throw new ApiError(409, 'REVISION_CONFLICT', 'Reload the event brief before opening this rental.');
+      }
+      const listing = await marketplace.rental(match.listingId, match.version, signal);
+      if (listing.rental?.kind !== match.kind || listing.priceMinor * match.quantity !== match.priceMinor) {
+        throw new ApiError(409, 'LISTING_VERSION_CHANGED', 'The listing changed. Find updated recommendations.');
+      }
+      return listing;
+    }, listing => setBooking({ listing, version: match.version, rentalQuantity: match.quantity }));
   }
 
   if (!api) return <div className="mg-page"><Notice error>Event briefs are unavailable. Check the StageLink connection.</Notice></div>;
@@ -319,19 +357,30 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
             placeholder="Jazz, acoustic" onChange={event => { setGenres(event.target.value); resetRecommendations(); }} /></label>
           {!account.emailVerified && <p>Verify your email to request recommendations.</p>}
           <button type="submit" className="btn-primary" disabled={busy !== null || !account.emailVerified}>
-            {busy === 'recommend' ? 'Finding artists…' : 'Find artists'}
+            {hasEquipment ? busy === 'recommend' ? 'Finding matches…' : 'Find matches'
+              : busy === 'recommend' ? 'Finding artists…' : 'Find artists'}
           </button>
         </form>
         {recommendations && <div className="mg-case-list">
           {recommendations.run.items.map(match => <MatchedListing key={match.gigId} match={match}
             listing={recommendations.listings.get(match.gigId)} onBook={listing => setBooking({ listing, version: match.version })} />)}
         </div>}
+        {hasEquipment && recommendations?.run.rentalItems && <section aria-label="Rental recommendations">
+          <h3>Rental recommendations</h3>
+          {recommendations.run.rentalItems.length ? <>
+            <p>One-day estimates exclude security deposits. Check exact times and stock before requesting a booking.</p>
+            {busy === 'rental' && <p role="status">Checking the rental listing…</p>}
+            <div className="mg-case-list">{recommendations.run.rentalItems.map(match => <MatchedRental key={match.listingId}
+              match={match} disabled={busy !== null || !account.emailVerified || !connectedMarketplace} onBook={() => openRental(match)} />)}</div>
+          </> : <p>No equipment or packages matched the requirements, date and budget.</p>}
+        </section>}
       </Panel> : <Panel><Empty title="Select a brief or create one." /></Panel>}
     </div>
     {deleteTarget && <ConfirmDialog title="Delete this event brief?" confirm="Delete brief" onClose={() => setDeleteTarget(null)}
       onConfirm={() => remove(deleteTarget)}>Delete “{deleteTarget.title}” and its recommendation history.</ConfirmDialog>}
     {booking && <ConnectedBookingRequest key={booking.listing.targetId + ':' + booking.version}
-      item={booking.listing} expectedGigVersion={booking.version} attempts={bookingAttempts.current}
+      item={booking.listing} expectedGigVersion={booking.listing.kind === 'gig' ? booking.version : undefined}
+      initialRentalQuantity={booking.rentalQuantity} attempts={bookingAttempts.current}
       onClose={() => setBooking(null)} onViewBookings={() => { setBooking(null); onViewBookings(); }} />}
     {guard}
   </div>;

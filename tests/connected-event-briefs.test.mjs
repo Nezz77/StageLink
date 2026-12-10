@@ -150,3 +150,29 @@ test('recommendations reject changed run provenance, unsupported ranking, and du
   response = { ...run, items: [{ ...item, currentVersion: 'false' }] };
   await assert.rejects(api.recommendation(runId), invalid);
 });
+
+test('rental estimates extend weighted artist results and preserve version and matching details', async () => {
+  const rental = {
+    listingId: uuid(51), version: 4, currentVersion: true, kind: 'bundle', title: 'Event spotlight package',
+    score: 90.2, priceMinor: 120_000, quantity: 2, matchedRequirements: 1, city: 'Colombo', rating: 4.7, reviewCount: 3,
+  };
+  let response = run;
+  const api = makeConnectedEventBriefs(async () => response);
+  assert.deepEqual(await api.recommendation(runId, signal), run, 'The prior API response remains supported.');
+  response = { ...run, rentalItems: [rental] };
+  assert.deepEqual(await api.recommend(id, 2, requestKey), response);
+  response = { ...run, rentalItems: [{ ...rental, currentVersion: false }] };
+  assert.deepEqual(await api.recommendation(runId), response);
+  response = { ...run, rentalItems: [] };
+  assert.deepEqual(await api.recommendation(runId), response);
+
+  for (const rentalItems of [
+    null, [rental, { ...rental, version: 5 }], [rental, rental, rental, rental],
+    [{ ...rental, listingId: '../catalog' }], [{ ...rental, kind: 'venue' }],
+    [{ ...rental, currentVersion: 'false' }], [{ ...rental, quantity: 0 }],
+    [{ ...rental, priceMinor: 1.5 }], [{ ...rental, matchedRequirements: 26 }],
+  ]) {
+    response = { ...run, rentalItems };
+    await assert.rejects(api.recommendation(runId), invalid);
+  }
+});
