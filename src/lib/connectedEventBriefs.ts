@@ -11,6 +11,8 @@ export type EventBriefInput = {
   title: string;
   description: string;
   eventDate: string;
+  eventType?: string | null;
+  eventTime?: string | null;
   city: string;
   budgetMinor: number;
   requirements: EventBriefRequirement[];
@@ -98,12 +100,16 @@ function parseLocation(value: unknown): EventBriefLocation {
 
 function parseBrief(value: unknown): EventBrief {
   const { id, revision, currency, title, description, city, budgetMinor, requirements,
-    eventDate: date, location, createdAt, updatedAt } = apiObject(value);
+    eventDate: date, eventType, eventTime, location, createdAt, updatedAt } = apiObject(value);
   if (!isId(id) || !int(revision, 1, maxRevision) || currency !== 'LKR' || !hasText(title, 120) ||
       !hasText(description, 2_000) || !hasText(city, 100) || !eventDate(date) || !int(budgetMinor, 1, maxRevision) ||
+      (eventType != null && !hasText(eventType, 80)) ||
+      (eventTime != null && (typeof eventTime !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(eventTime))) ||
       !Array.isArray(requirements) || requirements.length > 25 || !timestamp(createdAt) || !timestamp(updatedAt)) throw invalid();
   return { id: id.toLowerCase(), revision, currency, title, description, city, budgetMinor, eventDate: date,
     requirements: requirements.map(parseRequirement), createdAt, updatedAt,
+    ...(eventType === undefined ? {} : { eventType }),
+    ...(eventTime === undefined ? {} : { eventTime }),
     ...(location === undefined ? {} : { location: parseLocation(location) }) };
 }
 
@@ -145,9 +151,11 @@ function parseRecommendation(value: unknown): EventRecommendation {
 }
 
 function briefBody(input: Partial<EventBriefInput>) {
-  const { title, description, eventDate, city, budgetMinor, requirements, location } = input;
+  const { title, description, eventDate, eventType, eventTime, city, budgetMinor, requirements, location } = input;
   return {
     title, description, eventDate, city, budgetMinor,
+    ...(eventType === undefined ? {} : { eventType }),
+    ...(eventTime === undefined ? {} : { eventTime }),
     requirements: requirements?.map(({ category, description, quantity }) => ({ category, description, quantity })),
     location: location ? { latitude: location.latitude, longitude: location.longitude, radiusKm: location.radiusKm } : location,
   };

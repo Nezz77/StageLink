@@ -16,7 +16,7 @@ const api = connectedEventBriefs;
 type Requirement = EventBriefInput['requirements'][number];
 type RequirementRow = Omit<Requirement, 'quantity'> & { key: string; quantity: string };
 type BriefForm = {
-  title: string; description: string; eventDate: string; city: string; budget: string;
+  title: string; description: string; eventDate: string; eventType: string; eventTime: string; city: string; budget: string;
   requirements: RequirementRow[]; useRadius: boolean; latitude: string; longitude: string; radiusKm: string;
 };
 type Match = EventRecommendation['items'][number];
@@ -26,13 +26,14 @@ function formFor(brief?: EventBrief): BriefForm {
   return {
     title: brief?.title ?? '', description: brief?.description ?? '', city: brief?.city ?? '',
     eventDate: brief?.eventDate ?? '', budget: brief ? (brief.budgetMinor / 100).toFixed(2) : '',
+    eventType: brief?.eventType ?? '', eventTime: brief?.eventTime ?? '',
     requirements: brief?.requirements.map(item => ({ ...item, key: crypto.randomUUID(), quantity: String(item.quantity) })) ?? [],
     useRadius: Boolean(brief?.location), latitude: String(brief?.location?.latitude ?? ''),
     longitude: String(brief?.location?.longitude ?? ''), radiusKm: String(brief?.location?.radiusKm ?? ''),
   };
 }
 
-function inputFor(form: BriefForm): EventBriefInput {
+function inputFor(form: BriefForm, initial: BriefForm): EventBriefInput {
   const amount = /^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(form.budget.trim());
   const budgetMinor = amount ? Number(amount[1]) * 100 + Number((amount[2] ?? '').padEnd(2, '0')) : 0;
   if (budgetMinor < 1 || budgetMinor > 2_147_483_647) {
@@ -40,6 +41,8 @@ function inputFor(form: BriefForm): EventBriefInput {
   }
   const title = form.title.trim(), description = form.description.trim(), city = form.city.trim();
   if (!title || !description || !city || !form.eventDate) throw new Error('Enter an event title, description, city and date.');
+  const eventType = form.eventType.trim();
+  const eventTime = form.eventTime;
   const requirements = form.requirements.map(({ category, description: text, quantity: raw }) => {
     const description = text.trim(), quantity = Number(raw);
     if (!description || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
@@ -57,7 +60,11 @@ function inputFor(form: BriefForm): EventBriefInput {
     }
     location = { latitude, longitude, radiusKm };
   }
-  return { title, description, city, eventDate: form.eventDate, budgetMinor, requirements, location };
+  return {
+    title, description, city, eventDate: form.eventDate, budgetMinor, requirements, location,
+    ...(eventType !== initial.eventType ? { eventType: eventType || null } : {}),
+    ...(eventTime !== initial.eventTime ? { eventTime: eventTime || null } : {}),
+  };
 }
 
 const categories: Record<Requirement['category'], string> = { artist: 'Artist', equipment: 'Equipment', venue: 'Venue' };
@@ -76,8 +83,10 @@ function BriefEditor({ form, setForm, busy, revision, dirty, error, onSave, onCa
     <form onSubmit={onSave}>
       <fieldset className="min-w-0" disabled={busy}>
         <label className="mg-field">Event title<input ref={title} required maxLength={120} value={form.title} onChange={event => field('title', event.target.value)} /></label>
+        <label className="mg-field">Event type (optional)<input maxLength={80} value={form.eventType} onChange={event => field('eventType', event.target.value)} /></label>
         <label className="mg-field">Description<textarea required maxLength={2000} rows={4} value={form.description} onChange={event => field('description', event.target.value)} /></label>
         <label className="mg-field">Event date<input type="date" required value={form.eventDate} onChange={event => field('eventDate', event.target.value)} /></label>
+        <label className="mg-field">Start time (Sri Lanka, optional)<input type="time" value={form.eventTime} onChange={event => field('eventTime', event.target.value)} /></label>
         <label className="mg-field">City<input required maxLength={100} value={form.city} onChange={event => field('city', event.target.value)} /></label>
         <label className="mg-field">Budget (LKR)<input required inputMode="decimal" maxLength={11} value={form.budget} onChange={event => field('budget', event.target.value)} /></label>
         <fieldset>
@@ -236,7 +245,7 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
     event.preventDefault();
     if (!api || !editor) return;
     let input: EventBriefInput;
-    try { input = inputFor(editor.form); }
+    try { input = inputFor(editor.form, editor.initial); }
     catch (error) { setIssue({ message: error instanceof Error ? error.message : 'Check your event details.' }); return; }
     const target = editor.target;
     void perform('save', signal => target ? api.update(target.id, target.revision, input, signal) : api.create(input, signal), brief => {
@@ -339,7 +348,8 @@ export default function ConnectedEventBriefs({ account, onViewBookings }: { acco
         })} onReload={issue?.conflict && editor.target ? () => requestDashboardNavigation(() => openBrief(editor.target!.id, true)) : undefined}
       /> : selected ? <Panel className="mg-case-detail">
         <h2 tabIndex={-1} ref={detailHeading} className="break-words">{selected.title}</h2>
-        <p>{formatDate(selected.eventDate)} · {selected.city} · {formatBudget(selected.budgetMinor)}</p>
+        <p>{formatDate(selected.eventDate)}{selected.eventTime ? ' · ' + selected.eventTime + ' Sri Lanka time' : ''} · {selected.city} · {formatBudget(selected.budgetMinor)}</p>
+        {selected.eventType && <p className="break-words">{selected.eventType}</p>}
         <p>{selected.description}</p>
         {selected.location && <p>Location preference · {selected.location.radiusKm} km from {selected.location.latitude}, {selected.location.longitude}.</p>}
         {!!selected.requirements.length && <>

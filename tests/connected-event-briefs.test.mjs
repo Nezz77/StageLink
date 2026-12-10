@@ -87,6 +87,23 @@ test('event brief pages preserve cursor order and reject duplicates or unavailab
   await assert.rejects(api.list(), invalid);
 });
 
+test('event briefs read, save and explicitly clear optional event type and local start time', async () => {
+  let response = { ...brief, eventType: 'Community concert', eventTime: '18:30' };
+  const sent = [];
+  const api = makeConnectedEventBriefs(async (_path, options) => { sent.push(options.body); return response; });
+  const created = await api.create({ ...input, eventType: response.eventType, eventTime: response.eventTime });
+  assert.equal(created.eventType, 'Community concert');
+  assert.equal(created.eventTime, '18:30');
+  assert.equal(sent[0].eventType, 'Community concert');
+  assert.equal(sent[0].eventTime, '18:30');
+  response = { ...response, revision: 2, eventTime: null };
+  assert.deepEqual(await api.update(id, 1, { eventTime: null }), response);
+  assert.equal(sent[1].eventTime, null);
+  assert.equal('eventType' in sent[1], false);
+  response = { ...brief, eventTime: '24:00' };
+  await assert.rejects(api.get(id), invalid);
+});
+
 test('brief mutations propagate server validation and reject mismatched response identities and revisions', async () => {
   const stale = new ApiError(409, 'REVISION_CONFLICT', 'Reload the event brief before changing it.');
   const invalidInput = new ApiError(400, 'INVALID_EVENT_BRIEF', 'Check the event date, LKR budget, and requirements.');
