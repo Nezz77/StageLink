@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface SplashScreenProps {
   onComplete: () => void;
@@ -8,18 +8,36 @@ interface SplashScreenProps {
 export default function SplashScreen({ onComplete }: SplashScreenProps) {
   const [progress, setProgress] = useState(0);
   const [logoReady, setLogoReady] = useState(false);
+  const logo = useRef<HTMLImageElement>(null);
+  const completed = useRef(false);
 
   useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const timer = window.setTimeout(onComplete, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (logo.current?.complete) setLogoReady(true);
+    const started = performance.now();
     const progressTimer = window.setInterval(() => {
-      setProgress(value => Math.min(value + 2, 100));
+      setProgress(Math.min(Math.floor((performance.now() - started) / 20), 100));
     }, 40);
+    const deadline = window.setTimeout(() => {
+      if (!completed.current) {
+        completed.current = true;
+        onComplete();
+      }
+    }, 3000);
     return () => {
       window.clearInterval(progressTimer);
+      window.clearTimeout(deadline);
     };
-  }, []);
+  }, [onComplete]);
 
   useEffect(() => {
-    if (progress === 100 && logoReady) onComplete();
+    if (progress === 100 && logoReady && !completed.current) {
+      completed.current = true;
+      onComplete();
+    }
   }, [logoReady, onComplete, progress]);
 
   return (
@@ -30,6 +48,7 @@ export default function SplashScreen({ onComplete }: SplashScreenProps) {
     >
       <div className="mb-6">
         <motion.img
+          ref={logo}
           layoutId="stagelink-logo"
           src="/stagelink-logo.png"
           alt="StageLink"
