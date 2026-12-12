@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ApiError } from '../src/lib/apiTransport.ts';
 import { checkoutReturnOrder, makeBookingPayments, makePaymentOrderOptions, makeSandboxCheckout } from '../src/lib/connectedBookingPayments.ts';
 
 const bookingId = 'c48a77bc-4796-4aa6-89f6-fae842048406';
@@ -78,6 +79,41 @@ test('sandbox checkout uses the payment order endpoint and routes only to a Stri
     stripeSession.url.replace('https://', 'https://demo@')]) {
     const checkout = makeSandboxCheckout(async () => ({ ...stripeSession, url }));
     await assert.rejects(checkout.start(order, gateway, undefined, origin, signal), { code: 'INVALID_API_RESPONSE' });
+  }
+});
+
+test('Stripe currency checkout sends the exact displayed charge, including a locked foreign currency on resume', async () => {
+  const order = launchOrder('stripe');
+  const lockedCharge = { currency: 'SGD', amountMinor: 12_345 };
+  const quote = { options: [lockedCharge], rateUpdatedAt: checkedAt };
+  const checkout = makeSandboxCheckout(async (path, request) => {
+    if (path.endsWith('/stripe-currency-options')) {
+      assert.equal(path, 'payment-orders/' + order.id + '/stripe-currency-options');
+      assert.deepEqual(request, { signal });
+      return quote;
+    }
+    assert.deepEqual(request, { method: 'POST', body: lockedCharge, signal });
+    return stripeSession;
+  });
+  const result = await checkout.stripeCurrencies(order, signal);
+  assert.deepEqual(result, quote);
+  await checkout.start(order, 'stripe', undefined, origin, signal, result.options[0]);
+});
+
+test('Stripe currency checkout uses legacy LKR only when the endpoint returns 404', async () => {
+  const order = launchOrder('stripe');
+  const checkout = makeSandboxCheckout(async () => { throw new ApiError(404, 'NOT_FOUND', 'Missing endpoint'); });
+  assert.equal(await checkout.stripeCurrencies(order, signal), null);
+  const unavailable = makeSandboxCheckout(async () => { throw new ApiError(503, 'UNAVAILABLE', 'Try again'); });
+  await assert.rejects(unavailable.stripeCurrencies(order, signal), { status: 503 });
+  for (const options of [
+    [{ currency: 'LKR', amountMinor: 1 }],
+    [{ currency: 'EUR', amountMinor: 100 }],
+    [{ currency: 'USD', amountMinor: 0 }],
+    [{ currency: 'SGD', amountMinor: 123 }, { currency: 'SGD', amountMinor: 456 }],
+  ]) {
+    const malformed = makeSandboxCheckout(async () => ({ options, rateUpdatedAt: checkedAt }));
+    await assert.rejects(malformed.stripeCurrencies(order, signal), { code: 'INVALID_API_RESPONSE' });
   }
 });
 

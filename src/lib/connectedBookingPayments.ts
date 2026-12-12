@@ -7,6 +7,7 @@ export const paymentStatuses = {
   failed: 'Payment failed', cancelled: 'Cancelled', review: 'Under review',
 } as const;
 export const gateways = { stripe: 'Stripe', payhere: 'PayHere' } as const;
+export const paymentCurrencies = { LKR: 'Sri Lankan rupee', SGD: 'Singapore dollar', USD: 'US dollar' } as const;
 export const checkoutReasons = {
   GATEWAY_NOT_CONFIGURED: 'Provider setup is pending.',
   EMAIL_VERIFICATION_REQUIRED: 'Verify your email to use checkout.',
@@ -18,6 +19,8 @@ export const checkoutReasons = {
 } as const;
 
 export type Gateway = keyof typeof gateways;
+export type StripeCharge = { currency: keyof typeof paymentCurrencies; amountMinor: number };
+type StripeCurrencyOptions = { options: StripeCharge[]; rateUpdatedAt: string | null };
 export type PayHereBilling = {
   firstName: string; lastName: string; phone: string; address: string; city: string; country: string;
 };
@@ -73,6 +76,20 @@ function checkout(value: unknown): CheckoutOptions {
 }
 
 export const canCheckCheckout = (order: Pick<BookingPayment, 'status'>) => order.status === 'open' || order.status === 'pending';
+
+function canStartCheckout(order: BookingPayment, gateway: Gateway) {
+  return uuid.test(order.id) && canCheckCheckout(order) &&
+    order.options?.gateways.some(option => option.gateway === gateway && option.available) &&
+    (!order.options.selectedGateway || order.options.selectedGateway === gateway);
+}
+
+function stripeCharge(value: unknown, order: BookingPayment): StripeCharge {
+  const row = apiObject(value);
+  if (!isKey(paymentCurrencies, row.currency) || typeof row.amountMinor !== 'number' ||
+    !Number.isSafeInteger(row.amountMinor) || row.amountMinor < 1 || row.amountMinor > 2_147_483_647 ||
+    (row.currency === 'LKR' && row.amountMinor !== order.amountMinor)) throw invalid();
+  return { currency: row.currency, amountMinor: row.amountMinor };
+}
 
 export function makeBookingPayments(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
   return async (bookingId: string, signal: AbortSignal): Promise<BookingPayment[]> => {
@@ -153,12 +170,28 @@ function safeHttps(value: string) {
 
 export function makeSandboxCheckout(request: (path: string, options?: ApiRequest) => Promise<unknown>) {
   return {
-    async start(order: BookingPayment, gateway: Gateway, billing: PayHereBilling | undefined, browserOrigin: string, signal: AbortSignal): Promise<CheckoutLaunch> {
-      if (!uuid.test(order.id) || !canCheckCheckout(order) ||
-        !order.options?.gateways.some(option => option.gateway === gateway && option.available) ||
-        (order.options.selectedGateway && order.options.selectedGateway !== gateway)) throw invalid();
+    async stripeCurrencies(order: BookingPayment, signal: AbortSignal): Promise<StripeCurrencyOptions | null> {
+      if (!canStartCheckout(order, 'stripe')) throw invalid();
+      let data;
+      try {
+        data = await request('payment-orders/' + order.id + '/stripe-currency-options', { signal });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404 && !signal.aborted) return null;
+        throw error;
+      }
+      const row = apiObject(data);
+      if (!Array.isArray(row.options) || !row.options.length || row.options.length > Object.keys(paymentCurrencies).length ||
+        (row.rateUpdatedAt !== null && !isDate(row.rateUpdatedAt))) throw invalid();
+      const options = row.options.map(option => stripeCharge(option, order));
+      if (new Set(options.map(option => option.currency)).size !== options.length) throw invalid();
+      return { options, rateUpdatedAt: row.rateUpdatedAt };
+    },
+    async start(order: BookingPayment, gateway: Gateway, billing: PayHereBilling | undefined, browserOrigin: string,
+      signal: AbortSignal, charge?: StripeCharge): Promise<CheckoutLaunch> {
+      if (!canStartCheckout(order, gateway)) throw invalid();
       if (gateway === 'stripe') {
-        const row = apiObject(await request('payment-orders/' + order.id + '/sessions/stripe', { method: 'POST', body: {}, signal }));
+        const body = charge ? stripeCharge(charge, order) : {};
+        const row = apiObject(await request('payment-orders/' + order.id + '/sessions/stripe', { method: 'POST', body, signal }));
         const url = typeof row.url === 'string' && row.url.length <= 2048 ? safeHttps(row.url) : null;
         if (!url || url.origin !== 'https://checkout.stripe.com' ||
           !/^\/c\/pay\/cs_test_[A-Za-z0-9_]+$/.test(url.pathname) || !isDate(row.expiresAt)) throw invalid();
