@@ -74,7 +74,12 @@ test('sandbox checkout uses the payment order endpoint and routes only to a Stri
     return stripeSession;
   });
   assert.deepEqual(await stripe.start(order, gateway, undefined, origin, signal), { gateway, url: stripeSession.url });
+  const hostedUrl = stripeSession.url.replace('/c/pay/', '/g/pay/');
+  const hostedCheckout = makeSandboxCheckout(async () => ({ ...stripeSession, url: hostedUrl }));
+  assert.deepEqual(await hostedCheckout.start(order, gateway, undefined, origin, signal), { gateway, url: hostedUrl });
   for (const url of [stripeSession.url.replace('cs_test_', 'cs_live_'),
+    hostedUrl.replace('cs_test_', 'cs_live_'),
+    hostedUrl.replace('/g/pay/', '/other/pay/'),
     stripeSession.url.replace('checkout.stripe.com', 'checkout.stripe.com.example.test'),
     stripeSession.url.replace('https://', 'https://demo@')]) {
     const checkout = makeSandboxCheckout(async () => ({ ...stripeSession, url }));

@@ -194,7 +194,7 @@ export function makeSandboxCheckout(request: (path: string, options?: ApiRequest
         const row = apiObject(await request('payment-orders/' + order.id + '/sessions/stripe', { method: 'POST', body, signal }));
         const url = typeof row.url === 'string' && row.url.length <= 2048 ? safeHttps(row.url) : null;
         if (!url || url.origin !== 'https://checkout.stripe.com' ||
-          !/^\/c\/pay\/cs_test_[A-Za-z0-9_]+$/.test(url.pathname) || !isDate(row.expiresAt)) throw invalid();
+          !/^\/[cg]\/pay\/cs_test_[A-Za-z0-9_]+$/.test(url.pathname) || !isDate(row.expiresAt)) throw invalid();
         return { gateway, url: url.href };
       }
 
