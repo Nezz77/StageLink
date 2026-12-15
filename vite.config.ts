@@ -1,4 +1,4 @@
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
@@ -7,9 +7,22 @@ import siteConfiguration from './.figma/make/site.json'
 
 
 // Vite config — https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, isPreview, mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === 'development'
+  const env = loadEnv(mode, process.cwd(), ['STAGELINK_DEV_', 'VITE_'])
+  const upstream = command === 'serve' && !isPreview ? env.STAGELINK_DEV_API_UPSTREAM?.trim() : undefined
+  let apiProxy: string | undefined
+  if (upstream) {
+    const url = new URL(upstream)
+    if (env.VITE_STAGELINK_API_ORIGIN !== 'same-origin' ||
+      !['http:', 'https:'].includes(url.protocol) ||
+      !['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) ||
+      (upstream !== url.origin && upstream !== url.origin + '/')) {
+      throw new Error('Local StageLink proxy requires same-origin mode and a loopback API URL without a path.')
+    }
+    apiProxy = url.origin
+  }
 
   return {
     base: process.env.FIGMA_PUBLIC_URL ? `${process.env.FIGMA_PUBLIC_URL}/` : '/',
@@ -32,9 +45,10 @@ react(),
       dedupe: ['react', 'react-dom'],
     },
     server: {
-      host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
+      host: apiProxy ? 'localhost' : process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
+      proxy: apiProxy ? { '^/api/v1(?:/|$)': { target: apiProxy, ws: true } } : undefined,
       watch: {
         ignored: [
           '**/.figma/**',

@@ -13,7 +13,18 @@ The frontend can run as a standalone demo. Connected mode uses the StageLink bac
 
 Vercel forwards only `/api/v1/*` to the configured backend. The browser uses the storefront origin for API calls, which preserves StageLink's strict session cookie and browser-origin checks. Payment webhooks still use the backend URLs configured with each payment provider. [Vercel rewrite documentation](https://vercel.com/docs/routing/rewrites)
 
-For local development, set `VITE_STAGELINK_API_ORIGIN` to the loopback URL of the running API and set the API's `WEB_ORIGIN` to the Vite URL. Use the same loopback hostname for both services.
+## Run the connected frontend on your Mac
+
+Start the backend development stack with `WEB_ORIGIN=http://localhost:8443` in the backend's `infra/.env`. Create `.env.development.local` in this frontend folder with these settings.
+
+```dotenv
+VITE_STAGELINK_API_ORIGIN=same-origin
+STAGELINK_DEV_API_UPSTREAM=http://127.0.0.1:4000
+```
+
+Run `npm run dev` and open [localhost:8443](http://localhost:8443/). The local proxy keeps the frontend and API on the same browser origin for session cookies and serves only on loopback. [Local readiness](http://localhost:8443/api/v1/health/ready) should return JSON. The landing page shows **Log in** and uses real development accounts. The development stack uses its own PostgreSQL database and local email inbox. Vercel continues to use the Mac HTTPS relay configured in its deployment environment.
+
+The frontend repository's default branch is `frontend`. Vite prints a network URL for each eligible interface it binds to. The number of network URLs can differ between machines. With the proxy above, use the local URL.
 
 ---
 
