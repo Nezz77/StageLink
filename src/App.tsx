@@ -168,6 +168,7 @@ export default function App() {
     if (opener?.isConnected) opener.focus({ preventScroll: true });
   }, [authMode]);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [landingVideoReady, setLandingVideoReady] = useState(false);
   const [isDark, setIsDark] = useState(true);
   const [isSplashLogoTransition, setIsSplashLogoTransition] = useState(false);
 
@@ -197,12 +198,11 @@ export default function App() {
   };
 
   const handleSplashComplete = useCallback(() => {
-    flushSync(() => {
-      setIsSplashLogoTransition(true);
-      setIsLoaded(true);
-    });
+    setIsSplashLogoTransition(true);
+    setIsLoaded(true);
     window.setTimeout(() => setIsSplashLogoTransition(false), 2200);
   }, []);
+  const handleLandingVideoReady = useCallback(() => setLandingVideoReady(true), []);
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
@@ -262,11 +262,12 @@ export default function App() {
       {showEmailSettings && backend.account && <AccountEmailSettings email={backend.account.email} onClose={() => setShowEmailSettings(false)} />}
       <LayoutGroup id="stagelink-brand">
         <AnimatePresence>
-          {!isLoaded && <SplashScreen key="splash" onComplete={handleSplashComplete} />}
+          {!isLoaded && <SplashScreen key="splash"
+            canReveal={landingVideoReady || (role !== 'visitor' && view !== 'landing')}
+            onComplete={handleSplashComplete} />}
         </AnimatePresence>
 
-        {isLoaded && (
-          <div className={`theme-root min-h-screen transition-colors duration-500 ease-in-out ${view === 'booking' ? 'sl-chat-open' : ''}`} style={{ background: 'var(--color-bg)' }}>
+          <div inert={!isLoaded} className={`theme-root min-h-screen transition-colors duration-500 ease-in-out ${view === 'booking' ? 'sl-chat-open' : ''}`} style={{ background: 'var(--color-bg)' }}>
             {backend.connected && <ConnectedSystemNotices />}
             {/* Booking Chat accessible to customer/artist */}
             {view === 'workspace' && ['customer', 'artist', 'renter'].includes(role) ? (
@@ -280,7 +281,8 @@ export default function App() {
                   onPublicBooking={backend.connected ? requestPublicBooking : undefined}
                   isDark={isDark}
                   onThemeChange={handleThemeChange}
-                  isSplashLogoTransition={isSplashLogoTransition}
+                  isSplashLogoTransition={!isLoaded || isSplashLogoTransition}
+                  onBackgroundReady={handleLandingVideoReady}
                   onReturnToDashboard={role !== 'visitor' ? () => setView('main') : undefined}
                 />
                 {authMode && (
@@ -308,7 +310,6 @@ export default function App() {
 
             {!customerPrompt && (role === 'visitor' || view === 'landing' || view === 'booking') && <div hidden={Boolean(authMode)}>{control()}</div>}
           </div>
-        )}
       </LayoutGroup>
     </BookingProvider>
     </DashboardProvider>

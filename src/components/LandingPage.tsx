@@ -56,11 +56,12 @@ const connectedStats = [
   { value: 'Payments', label: 'Sandbox checkout' },
 ];
 
-export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, onReturnToDashboard, onPublicBooking }: {
+export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, onBackgroundReady, onReturnToDashboard, onPublicBooking }: {
   onAuth: (type: 'login' | 'register_customer' | 'register_artist' | 'register_renter') => void;
   isDark: boolean;
   onThemeChange: (isDark: boolean, event: ReactMouseEvent<HTMLButtonElement>) => void;
   isSplashLogoTransition: boolean;
+  onBackgroundReady: () => void;
   onReturnToDashboard?: () => void;
   onPublicBooking?: (item: CatalogItem) => void;
 }) {
@@ -78,10 +79,12 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
 
     video.muted = true;
     void video.play().catch(error => {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      onBackgroundReady();
       if (error instanceof DOMException && error.name === 'NotAllowedError') return;
       console.error('Unable to play the landing background video.', error);
     });
-  }, []);
+  }, [onBackgroundReady]);
 
   useEffect(() => {
     const video = heroVideoRef.current;
@@ -161,10 +164,14 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
             preload="auto"
             poster="/dashboard-stage-fallback.svg"
             className="absolute top-0 left-0 w-full h-full object-cover opacity-60"
-            src="/stagelink_new_background.mp4"
-            onPlaying={() => setIsHeroVideoPlaying(true)}
+            src="/stagelink-landing-loop.mp4"
+            onPlaying={() => {
+              setIsHeroVideoPlaying(true);
+              onBackgroundReady();
+            }}
             onPause={() => setIsHeroVideoPlaying(false)}
             onError={event => {
+              onBackgroundReady();
               const video = event.currentTarget;
               console.error('Unable to load the landing background video.', {
                 code: video.error?.code,
