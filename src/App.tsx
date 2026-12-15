@@ -44,12 +44,12 @@ const roleConfig: Record<Role, { label: string; color: string; badgeClass: strin
   admin: { label: 'Administrator', color: '#fb7185', badgeClass: 'badge-rose' },
 };
 
-function RoleSwitcher({ currentRole, onSwitch, inline = false, onSignIn, onEmailSettings }: { currentRole: Role; onSwitch: (r: Role) => void; inline?: boolean; onSignIn?: () => void; onEmailSettings: () => void }) {
+function RoleSwitcher({ currentRole, onSwitch, inline = false, onEmailSettings }: { currentRole: Role; onSwitch: (r: Role) => void; inline?: boolean; onEmailSettings: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const backend = useBackendAccount();
   const roles: Role[] = backend.connected ? backend.account?.roles ?? [] : ['visitor', 'customer', 'artist', 'renter', 'admin'];
-  if (backend.connected && !backend.account) return <div className="fixed bottom-6 right-6 z-50"><button type="button" className="btn-primary" disabled={backend.checking || backend.busy} onClick={onSignIn}>{backend.checking ? 'Checking account…' : 'Sign in'}</button></div>;
+  if (backend.connected && !backend.account) return null;
   return (
     <div className={inline ? 'relative z-50 sl-inline-role' : `fixed bottom-6 right-6 z-50 ${currentRole !== 'visitor' ? 'sl-app-controls' : ''}`}>
       {open && (
@@ -236,7 +236,7 @@ export default function App() {
     if (backend.account) setAuthMode(null);
     else { setPendingMarket(null); setPublicBooking(null); }
   }, [backend.connected, backend.account?.id]);
-  const control = (inline = false) => <RoleSwitcher currentRole={role} onSwitch={handleRoleSwitch} inline={inline} onSignIn={() => openAuth('login')} onEmailSettings={() => setShowEmailSettings(true)} />;
+  const control = (inline = false) => <RoleSwitcher currentRole={role} onSwitch={handleRoleSwitch} inline={inline} onEmailSettings={() => setShowEmailSettings(true)} />;
   const canSwitchCustomer = !backend.connected || backend.account?.roles.includes('customer');
   const requestPublicBooking = (item: CatalogItem) => {
     setPublicBooking(item);
