@@ -162,7 +162,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
             muted
             playsInline
             preload="auto"
-            poster="/dashboard-stage-fallback.svg"
+            poster="/stagelink-landing-frame.webp"
             className="absolute top-0 left-0 w-full h-full object-cover opacity-60"
             src="/stagelink-landing-loop.mp4"
             onPlaying={() => {
