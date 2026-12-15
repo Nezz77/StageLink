@@ -15,6 +15,8 @@ export interface Category {
 
 export interface MorphingDiscoveryBarProps {
   categories: Category[];
+  onSearch: (query: string) => void;
+  onCategory: (id: string) => void;
   className?: string;
 }
 
@@ -27,10 +29,11 @@ const transition = {
 
 export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
   categories,
+  onSearch,
+  onCategory,
   className = '',
 }) => {
   const [isSearching, setIsSearching] = useState(false);
-  const [activeTab, setActiveTab] = useState(categories[0]?.id);
   const [searchValue, setSearchValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -42,7 +45,13 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
   }, [isSearching]);
 
   return (
-    <div
+    <form
+      role="search"
+      aria-label="Discover on StageLink"
+      onSubmit={event => {
+        event.preventDefault();
+        if (searchValue.trim()) onSearch(searchValue.trim());
+      }}
       className={`flex w-full flex-col items-center justify-center bg-transparent p-2 transition-colors duration-500 sm:p-4 ${className}`}
     >
       {/* Container height adjusted for mobile flow */}
@@ -65,19 +74,30 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
               } border-neutral-100 bg-white dark:border-neutral-800 dark:bg-neutral-900`}
             >
               <div className="flex h-full w-full items-center justify-center px-3 sm:px-4">
-                <motion.div layout="position" transition={transition}>
+                <motion.button
+                  type={isSearching ? 'submit' : 'button'}
+                  aria-label={isSearching ? 'Search listings' : 'Open listing search'}
+                  onClick={isSearching ? undefined : () => setIsSearching(true)}
+                  className={isSearching ? 'shrink-0' : 'absolute inset-0 z-10 grid place-items-center'}
+                  layout="position"
+                  transition={transition}
+                >
                   <Search
                     size={18}
                     strokeWidth={3}
                     className="shrink-0 text-neutral-900 transition-colors dark:text-neutral-400"
                   />
-                </motion.div>
+                </motion.button>
 
                 <AnimatePresence mode="wait">
                   {isSearching && (
                     <motion.input
                       key="search-input"
                       ref={inputRef}
+                      type="search"
+                      aria-label="Search artists and equipment"
+                      maxLength={120}
+                      required
                       initial={{
                         opacity: 0,
                         scaleX: 0.6,
@@ -106,13 +126,6 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                   )}
                 </AnimatePresence>
 
-                {!isSearching && (
-                  <motion.button
-                    layoutId="search-click-overlay"
-                    className="absolute inset-0 z-10 h-full w-full"
-                    onClick={() => setIsSearching(true)}
-                  />
-                )}
               </div>
             </motion.div>
 
@@ -129,13 +142,14 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                   className="flex items-center gap-1 overflow-hidden rounded-full border border-[#F0F0F0] bg-[#ffffff] p-1 dark:border-neutral-800 dark:bg-neutral-900"
                 >
                   {categories.map((cat) => {
-                    const isActive = activeTab === cat.id;
+                    const isActive = cat.id === categories[0]?.id;
 
                     return (
                       <motion.button
                         key={cat.id}
+                        type="button"
                         layout
-                        onClick={() => setActiveTab(cat.id)}
+                        onClick={() => onCategory(cat.id)}
                         className={`relative z-0 flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold tracking-tight whitespace-nowrap transition-colors sm:gap-2 sm:px-6 sm:py-3 sm:text-lg`}
                         style={{
                           color: isActive ? cat.activeTextColor : undefined,
@@ -173,6 +187,8 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
               ) : (
                 <motion.button
                   key="close-action"
+                  type="button"
+                  aria-label="Close listing search"
                   layout
                   initial={{
                     width: 120,
@@ -214,6 +230,6 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
           </motion.div>
         </LayoutGroup>
       </div>
-    </div>
+    </form>
   );
 };

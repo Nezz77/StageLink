@@ -4,6 +4,7 @@ import { motion, AnimatePresence, useScroll, useTransform, useMotionValueEvent }
 import ArtistCollectionCard from './ArtistCollectionCard';
 import BrowseArtistsPage from './BrowseArtistsPage';
 import ConnectedPublicCatalog from './ConnectedPublicCatalog';
+import ConnectedMarketplace from './ConnectedMarketplace';
 import type { CatalogItem, CatalogKind } from '../lib/connectedMarketplace';
 import RentEquipmentPage from './RentEquipmentPage';
 import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
@@ -56,7 +57,7 @@ const connectedStats = [
   { value: 'Payments', label: 'Sandbox checkout' },
 ];
 
-export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, showHeaderLogo, onBackgroundReady, onReturnToDashboard, onPublicBooking }: {
+export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, showHeaderLogo, onBackgroundReady, onReturnToDashboard, onPublicBooking, onOpenFavorites, showFavorites, onCloseFavorites }: {
   onAuth: (type: 'login' | 'register_customer' | 'register_artist' | 'register_renter') => void;
   isDark: boolean;
   onThemeChange: (isDark: boolean, event: ReactMouseEvent<HTMLButtonElement>) => void;
@@ -65,8 +66,12 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
   onBackgroundReady: () => void;
   onReturnToDashboard?: () => void;
   onPublicBooking?: (item: CatalogItem) => void;
+  onOpenFavorites: () => void;
+  showFavorites: boolean;
+  onCloseFavorites: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<'home' | 'browse' | 'rent' | 'detail'>('home');
+  const [landingTab, setActiveTab] = useState<'home' | 'browse' | 'rent' | 'detail' | 'search'>('home');
+  const activeTab = showFavorites ? 'favorites' : landingTab;
   const [selectedListing, setSelectedListing] = useState<CollectionListing | null>(null);
   const [listingOrigin, setListingOrigin] = useState<'browse' | 'rent'>('browse');
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,10 +124,13 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
   const videoOpacity = useTransform(scrollY, [140, 720], [1, 0]);
   const filters = ['All', 'Vocalist', 'Band', 'DJ', 'Dancer', 'Classical'];
 
-  const browsePublished = (kind: CatalogKind) => {
-    setActiveTab(kind === 'gig' ? 'browse' : 'rent');
+  const navigate = (tab: 'home' | 'browse' | 'rent' | 'search', query = '') => {
+    if (showFavorites) onCloseFavorites();
+    setSearchQuery(query);
+    setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
+  const browsePublished = (kind: CatalogKind, query = '') => navigate(kind === 'gig' ? 'browse' : 'rent', query);
 
   const openCollection = (listing: CollectionListing) => {
     setSelectedListing(listing);
@@ -202,7 +210,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
       >
         <div className="landing-nav-shell">
-          <a href="#" className="landing-nav-brand" aria-label="StageLink home" onClick={event => { event.preventDefault(); startHeroVideo(); setActiveTab('home'); }}>
+          <a href="#" className="landing-nav-brand" aria-label="StageLink home" onClick={event => { event.preventDefault(); navigate('home'); }}>
             {showHeaderLogo && (
               // Mount the shared logo when the splash exits so Motion transfers it at the reveal.
               <motion.img layoutId="stagelink-logo" src="/stagelink-loading-logo.webp" width={768} height={512} alt="StageLink" className="h-10 w-auto object-contain" transition={{ layout: { type: 'spring', stiffness: 52, damping: 19, mass: 1.25 } }} style={{ filter: 'drop-shadow(0 0 8px rgba(124,58,237,0.4))' }} />
@@ -215,7 +223,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                 { id: 'browse', label: 'Browse Artists' },
                 { id: 'rent', label: 'Rent Equipment' },
               ] as const).map(item => (
-                <button key={item.id} type="button" onClick={() => { if (item.id === 'home') startHeroVideo(); setActiveTab(item.id); }} aria-current={activeTab === item.id ? 'page' : undefined} className={`landing-nav-link ${activeTab === item.id ? 'is-active' : ''}`}>
+                <button key={item.id} type="button" onClick={() => navigate(item.id)} aria-current={activeTab === item.id ? 'page' : undefined} className={`landing-nav-link ${activeTab === item.id ? 'is-active' : ''}`}>
                   {activeTab === item.id && <motion.span layoutId="landing-nav-active" className="landing-nav-active" transition={{ type: 'spring', stiffness: 380, damping: 32 }} />}
                   <span>{item.label}</span>
                 </button>
@@ -272,7 +280,12 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                     Connect world-class performing artists with audiences that deserve them &#8212; rent premium event equipment, and create unforgettable live experiences.
                   </p>
                   <div className="flex justify-center mb-12">
-                    <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES} />
+                    <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES}
+                      onSearch={query => navigate(onPublicBooking ? 'search' : 'browse', query)}
+                      onCategory={id => {
+                        if (id === 'favorites') onOpenFavorites();
+                        else browsePublished('gig');
+                      }} />
                   </div>
                 </motion.div>
               </div>
@@ -397,14 +410,22 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
         )}
 
         {activeTab === 'browse' && (
-          onPublicBooking ? <ConnectedPublicCatalog key="public-gig" view="gig" onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
-            <BrowseArtistsPage key="browse" onOpenCollection={openCollection} />
+          onPublicBooking ? <ConnectedPublicCatalog key={'public-gig:' + searchQuery} view="gig" initialQuery={searchQuery}
+            onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
+            <BrowseArtistsPage key={'browse:' + searchQuery} initialQuery={searchQuery} onOpenCollection={openCollection} />
         )}
 
         {activeTab === 'rent' && (
-          onPublicBooking ? <ConnectedPublicCatalog key="public-rental" view="rental" onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
-            <RentEquipmentPage key="rent" onOpenCollection={openCollection} />
+          onPublicBooking ? <ConnectedPublicCatalog key={'public-rental:' + searchQuery} view="rental" initialQuery={searchQuery}
+            onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
+            <RentEquipmentPage key={'rent:' + searchQuery} initialQuery={searchQuery} onOpenCollection={openCollection} />
         )}
+
+        {activeTab === 'search' && onPublicBooking && <ConnectedPublicCatalog key="public-search" view="search"
+          initialQuery={searchQuery} onBrowse={browsePublished} onRequest={onPublicBooking} />}
+
+        {activeTab === 'favorites' && <ConnectedMarketplace key="public-favorites" view="saved"
+          onBrowse={() => browsePublished('gig')} onViewBookings={() => onReturnToDashboard?.()} />}
 
         {activeTab === 'detail' && selectedListing && (
           <CollectionDetailPage

@@ -5,8 +5,10 @@ import CollectionBrowsePage from "./CollectionBrowsePage"
 
 export default function RentEquipmentPage({
   onOpenCollection,
+  initialQuery,
 }: {
   onOpenCollection: (listing: CollectionListing) => void
+  initialQuery?: string
 }) {
   const { state } = useDashboard()
   return (
@@ -16,6 +18,7 @@ export default function RentEquipmentPage({
       title="Rent Equipment"
       description="Top-tier audio, lighting, and stage gear for your events"
       onOpenCollection={onOpenCollection}
+      initialQuery={initialQuery}
     />
   )
 }

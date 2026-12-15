@@ -39,6 +39,7 @@ export default function CollectionBrowsePage({
   description,
   onOpenCollection,
   onSearch,
+  initialQuery = "",
   status,
   more,
 }: {
@@ -48,10 +49,11 @@ export default function CollectionBrowsePage({
   description: string
   onOpenCollection: (listing: CollectionListing) => void
   onSearch?: (value: string) => void
+  initialQuery?: string
   status?: ReactNode
   more?: ReactNode
 }) {
-  const [search, setSearch] = useState("")
+  const [search, setSearch] = useState(initialQuery)
   const [currentPage, setCurrentPage] = useState(1)
   const filteredListings = listings.filter((listing) =>
     onSearch && !listing.example || listing.name.toLowerCase().includes(search.trim().toLowerCase()),

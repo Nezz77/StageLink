@@ -6,13 +6,17 @@ import { CatalogCards, CatalogResults } from './ConnectedMarketplace';
 import CollectionBrowsePage from './CollectionBrowsePage';
 import type { CollectionListing } from './CollectionDetailPage';
 import ConnectedPublicPortfolio from './ConnectedPublicPortfolio';
-import { Empty, Modal } from './DashboardUI';
+import { Empty, Modal, SearchField } from './DashboardUI';
 
 type Props = {
-  view: 'home' | CatalogKind;
-  onBrowse: (kind: CatalogKind) => void;
+  view: 'home' | 'search' | CatalogKind;
+  onBrowse: (kind: CatalogKind, query?: string) => void;
   onRequest: (item: CatalogItem) => void;
   onExample?: (listing: CollectionListing) => void;
+  initialQuery?: string;
+};
+type CatalogNavigation = Pick<Props, 'onBrowse' | 'onRequest'> & {
+  onPortfolio: (id: string, name: string) => void;
 };
 const counts = new Intl.NumberFormat('en-LK');
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
@@ -22,7 +26,7 @@ const groups = [
   { kind: 'rental', items: 'rentals', title: 'Rental listings', browse: 'Browse rentals' },
 ] as const;
 
-function Feed({ onBrowse, onRequest, onPortfolio }: Omit<Props, 'view'> & { onPortfolio: (id: string, name: string) => void }) {
+function Feed({ onBrowse, onRequest, onPortfolio }: CatalogNavigation) {
   const [feed, setFeed] = useState<PublicCatalogFeed | null>(null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -57,12 +61,35 @@ function Feed({ onBrowse, onRequest, onPortfolio }: Omit<Props, 'view'> & { onPo
   </section>;
 }
 
-function SearchCatalog({ kind, onRequest, onPortfolio, onExample }: {
+function SearchResults({ initialQuery, onBrowse, onRequest, onPortfolio }: CatalogNavigation & { initialQuery: string }) {
+  const [input, setInput] = useState(initialQuery);
+  const [query, setQuery] = useState(initialQuery);
+  return <section className="mg-page">
+    <div className="sl-intro"><h1>Search results</h1></div>
+    <form className="mg-toolbar" role="search" aria-label="Search the catalog"
+      onSubmit={event => { event.preventDefault(); setQuery(input.trim().slice(0, 120)); }}>
+      <SearchField label="Search artists and equipment" value={input} onChange={setInput} />
+      <button className="btn-ghost" type="submit">Search</button>
+    </form>
+    {groups.map(group => (
+      <section className="mt-8 grid gap-3" key={group.kind} aria-label={group.title}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-2xl font-bold">{group.title}</h2>
+          <button className="btn-ghost" type="button" onClick={() => onBrowse(group.kind, query)}>{group.browse}</button>
+        </div>
+        <CatalogResults key={query} kind={group.kind} query={query} requestBooking={onRequest} viewPortfolio={onPortfolio} />
+      </section>
+    ))}
+  </section>;
+}
+
+function SearchCatalog({ kind, initialQuery, onRequest, onPortfolio, onExample }: {
   kind: CatalogKind; onRequest: (item: CatalogItem) => void; onPortfolio: (id: string, name: string) => void;
   onExample?: (listing: CollectionListing) => void;
+  initialQuery: string;
 }) {
-  const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
+  const [input, setInput] = useState(initialQuery);
+  const [query, setQuery] = useState(initialQuery);
   const [selected, setSelected] = useState<CatalogItem | null>(null);
   const artist = kind === 'gig';
   const type = artist ? 'artist' : 'equipment';
@@ -82,7 +109,7 @@ function SearchCatalog({ kind, onRequest, onPortfolio, onExample }: {
       return <CollectionBrowsePage
         type={type} title={artist ? 'Browse Collections' : 'Rent Equipment'}
         description={artist ? 'Curated artist portfolios and recent drops' : 'Top-tier audio, lighting, and stage gear for your events'}
-        listings={collections} onSearch={setInput}
+        listings={collections} initialQuery={initialQuery} onSearch={setInput}
         onOpenCollection={listing => {
           if (listing.example) onExample?.(listing);
           else setSelected(items.find(item => item.targetId === listing.id) ?? null);
@@ -107,12 +134,14 @@ function SearchCatalog({ kind, onRequest, onPortfolio, onExample }: {
   </>;
 }
 
-export default function ConnectedPublicCatalog({ view, onBrowse, onRequest, onExample }: Props) {
+export default function ConnectedPublicCatalog({ view, onBrowse, onRequest, onExample, initialQuery = '' }: Props) {
   const [portfolio, setPortfolio] = useState<{ ownerId: string; name: string } | null>(null);
   const openPortfolio = (ownerId: string, name: string) => setPortfolio({ ownerId, name });
   return <>
     {view === 'home' ? <Feed onBrowse={onBrowse} onRequest={onRequest} onPortfolio={openPortfolio} /> :
-      <SearchCatalog key={view} kind={view} onRequest={onRequest} onPortfolio={openPortfolio} onExample={onExample} />}
+      view === 'search' ? <SearchResults initialQuery={initialQuery} onBrowse={onBrowse} onRequest={onRequest} onPortfolio={openPortfolio} /> :
+      <SearchCatalog key={view} kind={view} initialQuery={initialQuery}
+        onRequest={onRequest} onPortfolio={openPortfolio} onExample={onExample} />}
     {portfolio && <ConnectedPublicPortfolio key={portfolio.ownerId} {...portfolio} onClose={() => setPortfolio(null)} />}
   </>;
 }
