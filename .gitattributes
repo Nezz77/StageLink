@@ -35,6 +35,7 @@
 public/Stage-Link-Background.mp4 -filter -diff -merge
 public/stagelink-landing-loop.mp4 -filter -diff -merge
 public/stagelink-landing-frame.webp -filter -diff -merge
+public/stagelink-loading-logo.webp -filter -diff -merge
 public/stagelink-logo.png -filter -diff -merge
 public/admin-background.webp -filter -diff -merge
 public/artist-background.webp -filter -diff -merge

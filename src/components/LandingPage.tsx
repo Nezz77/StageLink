@@ -56,11 +56,12 @@ const connectedStats = [
   { value: 'Payments', label: 'Sandbox checkout' },
 ];
 
-export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, onBackgroundReady, onReturnToDashboard, onPublicBooking }: {
+export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, showHeaderLogo, onBackgroundReady, onReturnToDashboard, onPublicBooking }: {
   onAuth: (type: 'login' | 'register_customer' | 'register_artist' | 'register_renter') => void;
   isDark: boolean;
   onThemeChange: (isDark: boolean, event: ReactMouseEvent<HTMLButtonElement>) => void;
   isSplashLogoTransition: boolean;
+  showHeaderLogo: boolean;
   onBackgroundReady: () => void;
   onReturnToDashboard?: () => void;
   onPublicBooking?: (item: CatalogItem) => void;
@@ -202,7 +203,10 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
       >
         <div className="landing-nav-shell">
           <a href="#" className="landing-nav-brand" aria-label="StageLink home" onClick={event => { event.preventDefault(); startHeroVideo(); setActiveTab('home'); }}>
-            <motion.img layoutId="stagelink-logo" src="/stagelink-logo.png" alt="StageLink" className="h-10 w-auto object-contain" transition={{ layout: { type: 'spring', stiffness: 52, damping: 19, mass: 1.25 } }} style={{ filter: 'drop-shadow(0 0 8px rgba(124,58,237,0.4))' }} />
+            {showHeaderLogo && (
+              // Mount the shared logo when the splash exits so Motion transfers it at the reveal.
+              <motion.img layoutId="stagelink-logo" src="/stagelink-loading-logo.webp" width={768} height={512} alt="StageLink" className="h-10 w-auto object-contain" transition={{ layout: { type: 'spring', stiffness: 52, damping: 19, mass: 1.25 } }} style={{ filter: 'drop-shadow(0 0 8px rgba(124,58,237,0.4))' }} />
+            )}
           </a>
           <div className="landing-nav-center">
             <div className="landing-nav-links" aria-label="Main navigation">
