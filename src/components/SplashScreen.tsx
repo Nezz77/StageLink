@@ -55,13 +55,15 @@ export default function SplashScreen({ canReveal, onComplete }: SplashScreenProp
         <motion.img
           ref={logo}
           layoutId="stagelink-logo"
-          src="/stagelink-logo.png"
+          src="/stagelink-loading-logo.webp"
+          width={768}
+          height={512}
           alt="StageLink"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           onLoad={() => setLogoReady(true)}
           onError={() => setLogoReady(true)}
-          className="w-64 md:w-80 object-contain"
+          className="h-auto w-64 md:w-80 object-contain"
           transition={{ layout: { type: 'spring', stiffness: 52, damping: 19, mass: 1.25 } }}
           style={{ filter: 'drop-shadow(0 0 24px rgba(124,58,237,0.6)) drop-shadow(0 0 48px rgba(245,158,11,0.2))' }}
         />

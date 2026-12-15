@@ -282,6 +282,7 @@ export default function App() {
                   isDark={isDark}
                   onThemeChange={handleThemeChange}
                   isSplashLogoTransition={!isLoaded || isSplashLogoTransition}
+                  showHeaderLogo={isLoaded}
                   onBackgroundReady={handleLandingVideoReady}
                   onReturnToDashboard={role !== 'visitor' ? () => setView('main') : undefined}
                 />
