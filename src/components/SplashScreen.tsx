@@ -7,7 +7,7 @@ interface SplashScreenProps {
 }
 
 const minimumSplashMs = 2000;
-const maximumSplashMs = 9000;
+const maximumSplashMs = 15000;
 
 export default function SplashScreen({ canReveal, onComplete }: SplashScreenProps) {
   const [progress, setProgress] = useState(0);
