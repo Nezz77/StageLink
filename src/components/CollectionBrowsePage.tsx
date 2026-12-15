@@ -1,5 +1,5 @@
 import SaveListingButton from './SaveListingButton'
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { motion } from "motion/react"
 import type { CollectionListing } from "./CollectionDetailPage"
 import ArtistCollectionCard from "./ArtistCollectionCard"
@@ -38,17 +38,23 @@ export default function CollectionBrowsePage({
   title,
   description,
   onOpenCollection,
+  onSearch,
+  status,
+  more,
 }: {
   listings: CollectionListing[]
   type: "artist" | "equipment"
   title: string
   description: string
   onOpenCollection: (listing: CollectionListing) => void
+  onSearch?: (value: string) => void
+  status?: ReactNode
+  more?: ReactNode
 }) {
   const [search, setSearch] = useState("")
   const [currentPage, setCurrentPage] = useState(1)
   const filteredListings = listings.filter((listing) =>
-    listing.name.toLowerCase().includes(search.trim().toLowerCase()),
+    onSearch && !listing.example || listing.name.toLowerCase().includes(search.trim().toLowerCase()),
   )
   const pageCount = Math.max(1, Math.ceil(filteredListings.length / PAGE_SIZE))
   const page = Math.min(currentPage, pageCount)
@@ -96,6 +102,7 @@ export default function CollectionBrowsePage({
               onChange={(event) => {
                 setSearch(event.target.value)
                 setCurrentPage(1)
+                onSearch?.(event.target.value)
               }}
               placeholder={`Search ${
                 type === "artist" ? "artists" : "equipment"
@@ -104,6 +111,7 @@ export default function CollectionBrowsePage({
           </label>
         </div>
 
+        {status}
         <motion.div
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-12 lg:gap-8 pt-8 pb-12"
           initial="hidden"
@@ -113,7 +121,7 @@ export default function CollectionBrowsePage({
             show: { opacity: 1, transition: { staggerChildren: 0.08 } },
           }}
         >
-          {!visibleListings.length && (
+          {!visibleListings.length && !status && (
             <p className="text-slate-400 col-span-full">
               {search
                 ? `No ${
@@ -134,7 +142,11 @@ export default function CollectionBrowsePage({
                 },
               }}
             >
-              <div className="m4-listing-caption"><strong>{listing.name}</strong><SaveListingButton id={listing.catalogId ?? String(listing.id)} /></div>
+              <div className="m4-listing-caption">
+                <strong>{listing.name}</strong>
+                {listing.example && <span className="text-xs text-slate-400">Sample</span>}
+                {!onSearch && <SaveListingButton id={listing.catalogId ?? String(listing.id)} />}
+              </div>
               <ArtistCollectionCard
                 listing={{ ...listing, type }}
                 onOpen={onOpenCollection}
@@ -184,6 +196,7 @@ export default function CollectionBrowsePage({
             </nav>
           )}
         </div>
+        {more}
       </div>
       <footer className="collection-browser-footer">
         <span>STAGELINK</span>
