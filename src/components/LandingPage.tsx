@@ -49,6 +49,12 @@ const stats = [
   { label: 'Cities Covered', value: '340+' },
   { label: 'Avg. Response Time', value: '< 2 hrs' },
 ];
+const connectedStats = [
+  { value: 'Performers', label: 'Artist collections' },
+  { value: 'Equipment', label: 'Rental listings' },
+  { value: 'Bookings', label: 'Requests and quotations' },
+  { value: 'Payments', label: 'Sandbox checkout' },
+];
 
 export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, onReturnToDashboard, onPublicBooking }: {
   onAuth: (type: 'login' | 'register_customer' | 'register_artist' | 'register_renter') => void;
@@ -255,20 +261,16 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                     Connect world-class performing artists with audiences that deserve them &#8212; rent premium event equipment, and create unforgettable live experiences.
                   </p>
                   <div className="flex justify-center mb-12">
-                    {onPublicBooking ? <div className="flex flex-wrap justify-center gap-3">
-                      <button type="button" className="btn-primary" onClick={() => browsePublished('gig')}>Explore artists</button>
-                      <button type="button" className="btn-ghost" onClick={() => browsePublished('rental')}>Explore rentals</button>
-                    </div> : <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES} />}
+                    <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES} />
                   </div>
                 </motion.div>
               </div>
             </div>
 
-            {onPublicBooking ? <ConnectedPublicCatalog view="home" onBrowse={browsePublished} onRequest={onPublicBooking} /> : <>
             {/* Stats */}
             <section style={{ borderTop: '1px solid var(--color-border)', background: 'var(--color-surface)' }} className="py-8 px-6 relative z-10">
               <div className="max-w-5xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-8">
-                {stats.map(s => (
+                {(onPublicBooking ? connectedStats : stats).map(s => (
                   <div key={s.label} className="text-center">
                     <div className="font-display text-2xl md:text-3xl font-bold text-white mb-1">{s.value}</div>
                     <div className="text-xs text-slate-500 font-medium">{s.label}</div>
@@ -282,8 +284,8 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
               <div className="max-w-7xl mx-auto">
                 <div className="flex items-center justify-between mb-8">
                   <div>
-                    <h2 className="font-display text-3xl font-bold text-white mb-1">Trending Artists</h2>
-                    <p className="text-slate-500 text-sm">Most booked performers this month</p>
+                    <h2 className="font-display text-3xl font-bold text-white mb-1">{onPublicBooking ? 'Artist Showcase' : 'Trending Artists'}</h2>
+                    <p className="text-slate-500 text-sm">{onPublicBooking ? 'Sample collections for exploring StageLink' : 'Most booked performers this month'}</p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     {filters.map(f => (
@@ -299,7 +301,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                 </div>
                 <div className="flex flex-col md:flex-row h-[500px] w-full gap-4">
                   {trendingArtists.slice(0, 5).map((artist, i) => (
-                    <div key={artist.id} onClick={() => onAuth('login')} className="relative group overflow-hidden rounded-3xl flex-1 hover:flex-[4] transition-all duration-700 ease-in-out cursor-pointer shadow-lg border border-slate-800/50 hover:border-violet-500/50" style={{ animationDelay: `${i * 0.05}s` }}>
+                    <div key={artist.id} onClick={() => onPublicBooking ? browsePublished('gig') : onAuth('login')} className="relative group overflow-hidden rounded-3xl flex-1 hover:flex-[4] transition-all duration-700 ease-in-out cursor-pointer shadow-lg border border-slate-800/50 hover:border-violet-500/50" style={{ animationDelay: `${i * 0.05}s` }}>
                       <img
                         src={`https://images.unsplash.com/${artist.image}?w=800&h=800&fit=crop&auto=format`}
                         alt={artist.name}
@@ -320,7 +322,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                             <span className="flex items-center gap-1 shrink-0"><Icon.Star className="w-4 h-4 text-amber-400" /> {artist.rating}</span>
                             <span className="font-mono text-amber-400 font-bold shrink-0">{artist.price}</span>
                           </div>
-                          <button className="btn-primary w-full text-sm shrink-0 whitespace-nowrap">View Profile & Book</button>
+                          <button className="btn-primary w-full text-sm shrink-0 whitespace-nowrap">{onPublicBooking ? 'Browse collections' : 'View Profile & Book'}</button>
                         </div>
                       </div>
 
@@ -341,7 +343,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
 
 
             <PricingShowcase onBrowse={() => browsePublished('gig')} />
-            </>}
+            {onPublicBooking && <ConnectedPublicCatalog view="home" onBrowse={browsePublished} onRequest={onPublicBooking} />}
 
             {/* CTA Banner */}
             <section className="py-16 px-6 relative z-10 bg-[#07090f]">
@@ -384,12 +386,12 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
         )}
 
         {activeTab === 'browse' && (
-          onPublicBooking ? <ConnectedPublicCatalog key="public-gig" view="gig" onBrowse={browsePublished} onRequest={onPublicBooking} /> :
+          onPublicBooking ? <ConnectedPublicCatalog key="public-gig" view="gig" onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
             <BrowseArtistsPage key="browse" onOpenCollection={openCollection} />
         )}
 
         {activeTab === 'rent' && (
-          onPublicBooking ? <ConnectedPublicCatalog key="public-rental" view="rental" onBrowse={browsePublished} onRequest={onPublicBooking} /> :
+          onPublicBooking ? <ConnectedPublicCatalog key="public-rental" view="rental" onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
             <RentEquipmentPage key="rent" onOpenCollection={openCollection} />
         )}
 
@@ -397,6 +399,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
           <CollectionDetailPage
             key={`detail-${selectedListing.id}`}
             listing={selectedListing}
+            showcase={Boolean(onPublicBooking)}
             onBack={() => setActiveTab(listingOrigin)}
           />
         )}

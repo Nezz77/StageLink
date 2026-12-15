@@ -7,6 +7,7 @@ import '../collections.css';
 import { motion, AnimatePresence, useScroll, useTransform } from 'motion/react';
 import { Icon } from './Icons';
 import { useDashboard } from '../lib/DashboardContext';
+import { initialDashboard } from '../lib/dashboard';
 import { useBooking } from '../lib/BookingContext';
 import { serviceIdFor } from '../lib/catalog';
 import { money } from '../lib/booking';
@@ -20,6 +21,7 @@ export interface CollectionListing {
   description: string;
   images: string[];
   type: 'artist' | 'equipment';
+  example?: boolean;
 }
 
 // ─── Static data keyed by listing type ───────────────────────────────────────
@@ -182,17 +184,21 @@ function StarRow({ rating }: { rating: number }) {
 interface CollectionDetailPageProps {
   listing: CollectionListing;
   onBack: () => void;
+  showcase?: boolean;
 }
 
-export default function CollectionDetailPage({ listing, onBack }: CollectionDetailPageProps) {
+const showcaseDashboard = initialDashboard();
+
+export default function CollectionDetailPage({ listing, onBack, showcase = false }: CollectionDetailPageProps) {
   const isArtist = listing.type === 'artist';
-  const { state: dashboard, dispatch: manage } = useDashboard();
+  const { state, dispatch: manage } = useDashboard();
+  const dashboard = showcase ? showcaseDashboard : state;
   const { state: bookings, actor, dispatch } = useBooking();
   const item = dashboard.listings.find(item => item.id === (listing.catalogId ?? String(listing.id)));
   const owner = isArtist ? 'artist' : 'renter';
   const profile = dashboard.profiles[owner];
   const services = dashboard.listings.filter(row => row.owner === owner && row.status === 'live');
-  const records = bookings.bookings.filter(record => record.serviceId === serviceIdFor(listing.catalogId ?? String(listing.id)));
+  const records = showcase ? [] : bookings.bookings.filter(record => record.serviceId === serviceIdFor(listing.catalogId ?? String(listing.id)));
   const reviews = records.filter(record => record.review);
   const eligible = actor === 'customer' ? records.filter(record => record.status === 'completed' && !record.review) : [];
   const data = {
@@ -323,7 +329,7 @@ export default function CollectionDetailPage({ listing, onBack }: CollectionDeta
               transition={{ delay: 0.2 }}
               className="text-xs font-bold tracking-[0.22em] uppercase text-violet-400 mb-2"
             >
-              {isArtist ? data.genre : 'Equipment Listing'}
+                {showcase ? 'Sample collection' : isArtist ? data.genre : 'Equipment Listing'}
             </motion.p>
             <motion.h1
               initial={{ opacity: 0, y: 18 }}
@@ -751,18 +757,19 @@ export default function CollectionDetailPage({ listing, onBack }: CollectionDeta
                 ))}
               </div>
 
-              {chosen && <SaveListingButton id={chosen.id} />}
+              {showcase && <p className="mb-3 text-sm text-slate-300">Explore the sample layout. Browse the published catalog to request a booking.</p>}
+              {!showcase && chosen && <SaveListingButton id={chosen.id} />}
               <motion.button
-                disabled={!available} onClick={() => chosen && marketAction(chosen.id, 'book', packageChoice)}
+                disabled={showcase || !available} onClick={() => chosen && marketAction(chosen.id, 'book', packageChoice)}
                 className="btn-primary w-full py-3.5 rounded-xl font-bold text-sm mb-3"
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
               >
-                {!available ? 'Currently unavailable' : isArtist ? (packageChoice.packageId === 'vip' && packageCatalog.gigPackages?.find(p => p.id === 'vip')?.pricing === 'custom' ? 'Request VIP quotation' : 'Book Now') : 'Request Rental'}
+                {showcase ? 'Sample only' : !available ? 'Currently unavailable' : isArtist ? (packageChoice.packageId === 'vip' && packageCatalog.gigPackages?.find(p => p.id === 'vip')?.pricing === 'custom' ? 'Request VIP quotation' : 'Book Now') : 'Request Rental'}
               </motion.button>
 
               <motion.button
-                disabled={!available} onClick={() => chosen && marketAction(chosen.id, 'message')}
+                disabled={showcase || !available} onClick={() => chosen && marketAction(chosen.id, 'message')}
                 className="btn-glass w-full py-3 rounded-xl font-semibold text-sm"
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}

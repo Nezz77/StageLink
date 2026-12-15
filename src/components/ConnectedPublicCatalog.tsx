@@ -1,15 +1,22 @@
 import { useEffect, useState } from 'react';
 import { connectedMarketplace, type CatalogItem, type CatalogKind, type PublicCatalogFeed } from '../lib/connectedMarketplace';
+import { collectionsFor } from '../lib/catalogPresentation';
+import { initialDashboard } from '../lib/dashboard';
 import { CatalogCards, CatalogResults } from './ConnectedMarketplace';
+import CollectionBrowsePage from './CollectionBrowsePage';
+import type { CollectionListing } from './CollectionDetailPage';
 import ConnectedPublicPortfolio from './ConnectedPublicPortfolio';
-import { Empty, SearchField } from './DashboardUI';
+import { Empty, Modal } from './DashboardUI';
 
 type Props = {
   view: 'home' | CatalogKind;
   onBrowse: (kind: CatalogKind) => void;
   onRequest: (item: CatalogItem) => void;
+  onExample?: (listing: CollectionListing) => void;
 };
 const counts = new Intl.NumberFormat('en-LK');
+const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
+const examples = initialDashboard();
 const groups = [
   { kind: 'gig', items: 'gigs', title: 'Artist listings', browse: 'Browse artists' },
   { kind: 'rental', items: 'rentals', title: 'Rental listings', browse: 'Browse rentals' },
@@ -50,29 +57,62 @@ function Feed({ onBrowse, onRequest, onPortfolio }: Omit<Props, 'view'> & { onPo
   </section>;
 }
 
-function SearchCatalog({ kind, onRequest, onPortfolio }: {
+function SearchCatalog({ kind, onRequest, onPortfolio, onExample }: {
   kind: CatalogKind; onRequest: (item: CatalogItem) => void; onPortfolio: (id: string, name: string) => void;
+  onExample?: (listing: CollectionListing) => void;
 }) {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
-  return <section className="relative z-10 min-h-screen px-6 py-14 bg-[var(--color-bg)]">
-    <div className="mx-auto max-w-7xl mg-page">
-      <h1 className="font-display text-4xl font-bold">{kind === 'gig' ? 'Browse artists' : 'Browse rentals'}</h1>
-      <form className="mg-toolbar" onSubmit={event => { event.preventDefault(); setQuery(input.trim().slice(0, 120)); }}>
-        <SearchField label="Search published listings" value={input} onChange={setInput} />
-        <button type="submit" className="btn-primary">Search</button>
-      </form>
-      <CatalogResults key={kind + ':' + query} kind={kind} query={query} requestBooking={onRequest} viewPortfolio={onPortfolio} />
-    </div>
-  </section>;
+  const [selected, setSelected] = useState<CatalogItem | null>(null);
+  const artist = kind === 'gig';
+  const type = artist ? 'artist' : 'equipment';
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(input.trim().slice(0, 120)), 250);
+    return () => window.clearTimeout(timer);
+  }, [input]);
+
+  return <>
+    <CatalogResults kind={kind} query={query} requestBooking={onRequest} viewPortfolio={onPortfolio} render={({ items, loading, error, reload, more }) => {
+      const collections: CollectionListing[] = items.map(item => ({
+        id: item.targetId, name: item.title,
+        description: [item.provider, item.city, money.format(item.priceMinor / 100) + (artist ? ' base price' : ' / day')].filter(Boolean).join(' · '),
+        type, images: ['/dashboard-stage-fallback.svg'],
+      }));
+      if (onExample) collections.push(...collectionsFor(examples, type).map(listing => ({ ...listing, example: true })));
+      return <CollectionBrowsePage
+        type={type} title={artist ? 'Browse Collections' : 'Rent Equipment'}
+        description={artist ? 'Curated artist portfolios and recent drops' : 'Top-tier audio, lighting, and stage gear for your events'}
+        listings={collections} onSearch={setInput}
+        onOpenCollection={listing => {
+          if (listing.example) onExample?.(listing);
+          else setSelected(items.find(item => item.targetId === listing.id) ?? null);
+        }}
+        status={error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={reload}>Try again</button></p> :
+          loading ? <p className="mt-6 text-slate-400" role="status">Loading published listings…</p> :
+          !items.length && !query ? <p className="mt-6 text-slate-400" role="status">No published {artist ? 'artist' : 'rental'} listings yet. Sample listings are available to explore.</p> : undefined}
+        more={more && !error && <button className="btn-ghost mt-4" type="button" onClick={more} disabled={loading}>Load more published listings</button>}
+      />;
+    }} />
+    {selected && <Modal title={selected.title} onClose={() => setSelected(null)}>
+      <p>{[selected.provider, selected.city].filter(Boolean).join(' · ')}</p>
+      <p>{money.format(selected.priceMinor / 100)}{artist ? ' base price' : ' / day'}</p>
+      <div className="pw-actions">
+        {selected.ownerId && <button className="btn-ghost" type="button" onClick={() => {
+          onPortfolio(selected.ownerId!, selected.provider);
+          setSelected(null);
+        }}>Artist portfolio</button>}
+        <button className="btn-primary" type="button" onClick={() => { onRequest(selected); setSelected(null); }}>Request booking</button>
+      </div>
+    </Modal>}
+  </>;
 }
 
-export default function ConnectedPublicCatalog({ view, onBrowse, onRequest }: Props) {
+export default function ConnectedPublicCatalog({ view, onBrowse, onRequest, onExample }: Props) {
   const [portfolio, setPortfolio] = useState<{ ownerId: string; name: string } | null>(null);
   const openPortfolio = (ownerId: string, name: string) => setPortfolio({ ownerId, name });
   return <>
     {view === 'home' ? <Feed onBrowse={onBrowse} onRequest={onRequest} onPortfolio={openPortfolio} /> :
-      <SearchCatalog key={view} kind={view} onRequest={onRequest} onPortfolio={openPortfolio} />}
+      <SearchCatalog key={view} kind={view} onRequest={onRequest} onPortfolio={openPortfolio} onExample={onExample} />}
     {portfolio && <ConnectedPublicPortfolio key={portfolio.ownerId} {...portfolio} onClose={() => setPortfolio(null)} />}
   </>;
 }

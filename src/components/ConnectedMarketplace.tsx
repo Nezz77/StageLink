@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Heart, Music, Package } from 'lucide-react';
 import { ApiError } from '../lib/apiTransport';
 import { connectedMarketplace, targetKey, type CatalogItem, type CatalogKind, type SavedItem, type Target } from '../lib/connectedMarketplace';
@@ -51,7 +51,11 @@ export function CatalogCards({ items, requestBooking, requestEnquiry, viewPortfo
   })}</div>;
 }
 
-export function CatalogResults({ kind, query, ...actions }: CatalogActions & { kind: CatalogKind; query: string }) {
+type CatalogResultsState = { items: CatalogItem[]; loading: boolean; error: string; reload: () => void; more?: () => void };
+
+export function CatalogResults({ kind, query, render, ...actions }: CatalogActions & {
+  kind: CatalogKind; query: string; render?: (state: CatalogResultsState) => ReactNode;
+}) {
   const [results, setResults] = useState<{ items: CatalogItem[]; cursor: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -78,12 +82,18 @@ export function CatalogResults({ kind, query, ...actions }: CatalogActions & { k
     }
   }
   useEffect(() => {
+    setResults(null);
     void load();
     return () => {
       active.current?.abort();
       active.current = null;
     };
   }, [kind, query]);
+  if (render) return render({
+    items: results?.items ?? [], loading, error,
+    reload: () => void load(results?.cursor ?? undefined),
+    more: results?.cursor ? () => void load(results.cursor!) : undefined,
+  });
   return <>
     {error && <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={() => void load(results?.cursor ?? undefined)}>Try again</button></p>}
     {loading && <p className="mg-muted" role="status">Loading listings…</p>}
