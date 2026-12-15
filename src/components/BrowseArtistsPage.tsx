@@ -5,8 +5,10 @@ import CollectionBrowsePage from "./CollectionBrowsePage"
 
 export default function BrowseArtistsPage({
   onOpenCollection,
+  initialQuery,
 }: {
   onOpenCollection: (listing: CollectionListing) => void
+  initialQuery?: string
 }) {
   const { state } = useDashboard()
   return (
@@ -16,6 +18,7 @@ export default function BrowseArtistsPage({
       title="Browse Collections"
       description="Curated artist portfolios and recent drops"
       onOpenCollection={onOpenCollection}
+      initialQuery={initialQuery}
     />
   )
 }

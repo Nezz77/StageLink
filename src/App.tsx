@@ -29,7 +29,7 @@ import ConfirmDialog from './components/ConfirmDialog';
 import { AppearanceProvider } from './lib/AppearanceContext';
 
 type Role = 'visitor' | 'customer' | 'artist' | 'renter' | 'admin';
-type View = 'main' | 'booking' | 'landing' | 'workspace' | 'customer-bookings';
+type View = 'main' | 'booking' | 'landing' | 'workspace' | 'customer-bookings' | 'favorites';
 type AuthType = 'login' | 'register_customer' | 'register_artist' | 'register_renter';
 type ViewTransition = { finished: Promise<void> };
 type DocumentWithViewTransition = Document & {
@@ -160,6 +160,7 @@ export default function App() {
     setAuthMode(null);
     setPendingMarket(null);
     setPublicBooking(null);
+    if (role === 'visitor') setView(previous => previous === 'favorites' ? 'landing' : previous);
   }
   useEffect(() => {
     if (authMode) return;
@@ -217,7 +218,7 @@ export default function App() {
   const handleLogin = (r: string) => {
     if (!backend.connected) setDemoRole(r as Role);
     setAuthMode(null);
-    setView('main');
+    setView(previous => previous === 'favorites' ? 'favorites' : 'main');
   };
 
   const handleRoleSwitch = (r: Role) => {
@@ -231,7 +232,9 @@ export default function App() {
 
   useEffect(() => {
     if (!backend.connected) return;
-    setSession(value => value + 1); setView('main'); setAdminTarget(undefined); setSupportTarget(undefined); setCustomerPrompt(false); setShowEmailSettings(false);
+    setSession(value => value + 1);
+    setView(previous => previous === 'favorites' && backend.account ? 'favorites' : 'main');
+    setAdminTarget(undefined); setSupportTarget(undefined); setCustomerPrompt(false); setShowEmailSettings(false);
     publicBookingAttempts.current.clear();
     if (backend.account) setAuthMode(null);
     else { setPendingMarket(null); setPublicBooking(null); }
@@ -274,7 +277,7 @@ export default function App() {
               <BookingWorkspace roleControl={control(true)} key={workspace.key} initialSection={workspace.section} initialBookingId={workspace.id} initialServiceId={workspace.serviceId} initialPackageChoice={workspace.packageChoice} initialInquiryId={workspace.inquiryId} initialEnquiry={workspace.enquiry} onBack={() => setView('main')} onGoToLanding={() => setView('landing')} />
             ) : (role === 'customer' || role === 'artist') && view === 'booking' ? (
               <BookingChat initialTab={bookingTab} onBack={() => setView('main')} />
-            ) : role === 'visitor' || view === 'landing' ? (
+            ) : role === 'visitor' || view === 'landing' || (backend.connected && view === 'favorites') ? (
               <>
                 <LandingPage
                   onAuth={openAuth}
@@ -284,6 +287,13 @@ export default function App() {
                   isSplashLogoTransition={!isLoaded || isSplashLogoTransition}
                   showHeaderLogo={isLoaded}
                   onBackgroundReady={handleLandingVideoReady}
+                  showFavorites={view === 'favorites' && Boolean(backend.account)}
+                  onOpenFavorites={() => {
+                    setView('favorites');
+                    if (role === 'visitor') openAuth('login');
+                    else window.scrollTo({ top: 0, behavior: 'instant' });
+                  }}
+                  onCloseFavorites={() => setView('landing')}
                   onReturnToDashboard={role !== 'visitor' ? () => setView('main') : undefined}
                 />
                 {authMode && (
@@ -295,7 +305,7 @@ export default function App() {
                 )}
               </>
             ) : role === 'customer' ? (
-              <CustomerDashboard key={currentSupportTarget?.key ?? view} initialTab={currentSupportTarget ? 'support' : view === 'customer-bookings' ? 'booking' : 'home'} initialSupportCaseId={currentSupportTarget?.id}
+              <CustomerDashboard key={currentSupportTarget?.key ?? view} initialTab={currentSupportTarget ? 'support' : view === 'customer-bookings' ? 'booking' : view === 'favorites' ? 'saved' : 'home'} initialSupportCaseId={currentSupportTarget?.id}
                 roleControl={control(true)} onOpenBooking={() => openWorkspace('bookings')} onOpenPayments={() => openWorkspace('payments')}
                 onOpenChat={() => openWorkspace('chat')} onOpenEnquiry={openEnquiry} onGoToLanding={() => setView('landing')} />
             ) : role === 'artist' ? (
