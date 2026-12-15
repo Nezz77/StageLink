@@ -269,7 +269,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                     Book the Perfect <span className="gradient-text">Performance</span><br />for Any Event
                   </h1>
                   <p className="text-slate-300 text-lg md:text-xl mb-10 max-w-2xl mx-auto leading-relaxed drop-shadow-lg font-medium">
-                    Connect world-class performing artists with audiences that deserve them &#8212; rent premium event equipment, and create unforgettable live experiences.
+                    Connect world-class performing artists with audiences that deserve them -rent premium event equipment, and create unforgettable live experiences.
                   </p>
                   <div className="flex justify-center mb-12">
                     <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES} />
