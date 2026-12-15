@@ -2,10 +2,14 @@ import { motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 
 interface SplashScreenProps {
+  canReveal: boolean;
   onComplete: () => void;
 }
 
-export default function SplashScreen({ onComplete }: SplashScreenProps) {
+const minimumSplashMs = 2000;
+const maximumSplashMs = 9000;
+
+export default function SplashScreen({ canReveal, onComplete }: SplashScreenProps) {
   const [progress, setProgress] = useState(0);
   const [logoReady, setLogoReady] = useState(false);
   const logo = useRef<HTMLImageElement>(null);
@@ -19,14 +23,14 @@ export default function SplashScreen({ onComplete }: SplashScreenProps) {
     if (logo.current?.complete) setLogoReady(true);
     const started = performance.now();
     const progressTimer = window.setInterval(() => {
-      setProgress(Math.min(Math.floor((performance.now() - started) / 20), 100));
+      setProgress(Math.min(Math.floor((performance.now() - started) / (minimumSplashMs / 95)), 95));
     }, 40);
     const deadline = window.setTimeout(() => {
       if (!completed.current) {
         completed.current = true;
         onComplete();
       }
-    }, 3000);
+    }, maximumSplashMs);
     return () => {
       window.clearInterval(progressTimer);
       window.clearTimeout(deadline);
@@ -34,15 +38,16 @@ export default function SplashScreen({ onComplete }: SplashScreenProps) {
   }, [onComplete]);
 
   useEffect(() => {
-    if (progress === 100 && logoReady && !completed.current) {
+    if (progress === 95 && logoReady && canReveal && !completed.current) {
       completed.current = true;
       onComplete();
     }
-  }, [logoReady, onComplete, progress]);
+  }, [canReveal, logoReady, onComplete, progress]);
 
   return (
     <motion.div
       className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black"
+      role="status"
       initial={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, transition: { duration: 1.15, ease: [0.22, 1, 0.36, 1] } }}
     >
