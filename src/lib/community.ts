@@ -21,6 +21,13 @@ export type CommunityAction =
  | { type: 'submit_case'; kind: CaseKind; subject: string; body: string; bookingId?: string; evidenceIds: string[] }
  | { type: 'member_reply'; id: string; text: string }
  | { type: 'verify_email'; email: string; code: string };
+export function emptyCommunity(): CommunityState {
+  const blankAccount: BankAccount = { holder: '', bank: '', branch: '', number: '', status: 'pending', reason: '' };
+  return {
+    savedListings: [], inquiries: [], payoutAccounts: { artist: { ...blankAccount }, renter: { ...blankAccount } },
+    availability: { artist: defaultAvailability(), renter: defaultAvailability() }, evidence: [], verifiedEmails: {},
+  };
+}
 export function initialCommunity(): CommunityState {
  const account = (holder:string,number:string):BankAccount => ({holder,bank:'StageLink Demo Bank',branch:'Demo branch',number,status:'verified',reason:'Seeded demo destination. No real account connected.'});
  return {savedListings:[],inquiries:[],payoutAccounts:{artist:account('Aria Nova','0000000001'),renter:account('AudioVault Rentals','0000000002')},availability:{artist:defaultAvailability(),renter:defaultAvailability()},evidence:[],verifiedEmails:{}};

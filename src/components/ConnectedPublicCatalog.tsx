@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import { connectedMarketplace, type CatalogItem, type CatalogKind, type PublicCatalogFeed } from '../lib/connectedMarketplace';
-import { collectionsFor } from '../lib/catalogPresentation';
-import { initialDashboard } from '../lib/dashboard';
 import { CatalogCards, CatalogResults } from './ConnectedMarketplace';
 import CollectionBrowsePage from './CollectionBrowsePage';
 import type { CollectionListing } from './CollectionDetailPage';
@@ -12,7 +10,6 @@ type Props = {
   view: 'home' | 'search' | CatalogKind;
   onBrowse: (kind: CatalogKind, query?: string) => void;
   onRequest: (item: CatalogItem) => void;
-  onExample?: (listing: CollectionListing) => void;
   initialQuery?: string;
 };
 type CatalogNavigation = Pick<Props, 'onBrowse' | 'onRequest'> & {
@@ -20,7 +17,6 @@ type CatalogNavigation = Pick<Props, 'onBrowse' | 'onRequest'> & {
 };
 const counts = new Intl.NumberFormat('en-LK');
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
-const examples = initialDashboard();
 const groups = [
   { kind: 'gig', items: 'gigs', title: 'Artist listings', browse: 'Browse artists' },
   { kind: 'rental', items: 'rentals', title: 'Rental listings', browse: 'Browse rentals' },
@@ -83,9 +79,8 @@ function SearchResults({ initialQuery, onBrowse, onRequest, onPortfolio }: Catal
   </section>;
 }
 
-function SearchCatalog({ kind, initialQuery, onRequest, onPortfolio, onExample }: {
+function SearchCatalog({ kind, initialQuery, onRequest, onPortfolio }: {
   kind: CatalogKind; onRequest: (item: CatalogItem) => void; onPortfolio: (id: string, name: string) => void;
-  onExample?: (listing: CollectionListing) => void;
   initialQuery: string;
 }) {
   const [input, setInput] = useState(initialQuery);
@@ -105,18 +100,14 @@ function SearchCatalog({ kind, initialQuery, onRequest, onPortfolio, onExample }
         description: [item.provider, item.city, money.format(item.priceMinor / 100) + (artist ? ' base price' : ' / day')].filter(Boolean).join(' · '),
         type, images: ['/dashboard-stage-fallback.svg'],
       }));
-      if (onExample) collections.push(...collectionsFor(examples, type).map(listing => ({ ...listing, example: true })));
       return <CollectionBrowsePage
         type={type} title={artist ? 'Browse Collections' : 'Rent Equipment'}
         description={artist ? 'Curated artist portfolios and recent drops' : 'Top-tier audio, lighting, and stage gear for your events'}
         listings={collections} initialQuery={initialQuery} onSearch={setInput}
-        onOpenCollection={listing => {
-          if (listing.example) onExample?.(listing);
-          else setSelected(items.find(item => item.targetId === listing.id) ?? null);
-        }}
+        onOpenCollection={listing => setSelected(items.find(item => item.targetId === listing.id) ?? null)}
         status={error ? <p className="pw-alert" role="alert">{error} <button type="button" className="btn-ghost" onClick={reload}>Try again</button></p> :
           loading ? <p className="mt-6 text-slate-400" role="status">Loading published listings…</p> :
-          !items.length && !query ? <p className="mt-6 text-slate-400" role="status">No published {artist ? 'artist' : 'rental'} listings yet. Sample listings are available to explore.</p> : undefined}
+          !items.length && !query ? <p className="mt-6 text-slate-400" role="status">No published {artist ? 'artist' : 'rental'} listings yet.</p> : undefined}
         more={more && !error && <button className="btn-ghost mt-4" type="button" onClick={more} disabled={loading}>Load more published listings</button>}
       />;
     }} />
@@ -134,14 +125,14 @@ function SearchCatalog({ kind, initialQuery, onRequest, onPortfolio, onExample }
   </>;
 }
 
-export default function ConnectedPublicCatalog({ view, onBrowse, onRequest, onExample, initialQuery = '' }: Props) {
+export default function ConnectedPublicCatalog({ view, onBrowse, onRequest, initialQuery = '' }: Props) {
   const [portfolio, setPortfolio] = useState<{ ownerId: string; name: string } | null>(null);
   const openPortfolio = (ownerId: string, name: string) => setPortfolio({ ownerId, name });
   return <>
     {view === 'home' ? <Feed onBrowse={onBrowse} onRequest={onRequest} onPortfolio={openPortfolio} /> :
       view === 'search' ? <SearchResults initialQuery={initialQuery} onBrowse={onBrowse} onRequest={onRequest} onPortfolio={openPortfolio} /> :
       <SearchCatalog key={view} kind={view} initialQuery={initialQuery}
-        onRequest={onRequest} onPortfolio={openPortfolio} onExample={onExample} />}
+        onRequest={onRequest} onPortfolio={openPortfolio} />}
     {portfolio && <ConnectedPublicPortfolio key={portfolio.ownerId} {...portfolio} onClose={() => setPortfolio(null)} />}
   </>;
 }

@@ -3,8 +3,8 @@ export type { MediaItem } from './portfolioMedia.ts';
 import { packageErrors } from './gigPackages.ts';
 import { equipmentErrors, type EquipmentFields } from './equipmentSpecs.ts';
 import { depositErrors, type DepositFields } from './securityDeposit.ts';
-import { initialAIEngine, reduceAIEngine, type AIEngineState, type AIAction } from './aiEngine.ts';
-import { initialCommunity, reduceCommunity, type CommunityState, type CommunityAction } from './community.ts';
+import { emptyAIEngine, initialAIEngine, reduceAIEngine, type AIEngineState, type AIAction } from './aiEngine.ts';
+import { emptyCommunity, initialCommunity, reduceCommunity, type CommunityState, type CommunityAction } from './community.ts';
 import type { BookingRole } from './booking.ts';
 
 export type MemberRole = 'customer' | 'artist' | 'renter';
@@ -75,6 +75,15 @@ export function listingErrors(item: Listing) {
   if (item.owner === 'artist' && item.gigPackages) { const issue = packageErrors(item.gigPackages); if (issue) errors.gigPackages = issue; }
   if (item.owner === 'renter') Object.assign(errors, depositErrors(item), equipmentErrors(item));
   return errors;
+}
+export function emptyDashboard(): DashboardState {
+  const profile = (): Profile => ({ name: '', email: '', city: '', phone: '', specialty: '', bio: '' });
+  return {
+    ...emptyCommunity(), aiEngine: emptyAIEngine(),
+    profiles: { customer: profile(), artist: profile(), renter: profile() },
+    savedArtists: [], listings: [], media: [], drafts: {}, cases: [],
+    maintenance: false, announcement: '', audit: [],
+  };
 }
 export function initialDashboard(): DashboardState {
   const base = { city: 'Los Angeles, CA', phone: '', bio: '' };

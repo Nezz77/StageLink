@@ -281,7 +281,7 @@ export default function App() {
               <>
                 <LandingPage
                   onAuth={openAuth}
-                  onPublicBooking={backend.connected ? requestPublicBooking : undefined}
+                  onPublicBooking={requestPublicBooking}
                   isDark={isDark}
                   onThemeChange={handleThemeChange}
                   isSplashLogoTransition={!isLoaded || isSplashLogoTransition}
