@@ -36,7 +36,7 @@ function Root() {
     window.addEventListener('hashchange', read, true)
     return () => window.removeEventListener('hashchange', read, true)
   }, [])
-  if (retiredPreview) {
+  if (retiredPreview || !apiConnectionRequested) {
     document.title = 'Outdated preview | StageLink'
     return <main className="sl-email-page"><section className="sl-email-card" aria-labelledby="retired-preview-title">
       <h1 id="retired-preview-title">Outdated StageLink preview</h1>
@@ -44,12 +44,8 @@ function Root() {
       <a className="btn-primary" href={currentSite}>Open current StageLink</a>
     </section></main>
   }
-  document.title = !apiConnectionRequested ? 'Outdated demo | StageLink' :
-    emailAction ? 'Account confirmation | StageLink' : smsPage ? 'SMS preferences | StageLink' : 'StageLink'
+  document.title = emailAction ? 'Account confirmation | StageLink' : smsPage ? 'SMS preferences | StageLink' : 'StageLink'
   return <BackendAccountProvider>
-    {!apiConnectionRequested && <aside className="sl-outdated-demo" aria-label="Demo status">
-      <strong>Outdated demo</strong> <a href={currentSite}>Open current StageLink</a>
-    </aside>}
     {emailAction ? <AccountEmailAction key={emailRoute?.version} action={emailAction} /> :
       smsPage ? <SmsPreferences /> : <><App /><Analytics /></>}
   </BackendAccountProvider>

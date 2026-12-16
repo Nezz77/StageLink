@@ -22,6 +22,11 @@ export type AIAction =
   | { type: 'publish'; key: PromptKey; body: string; baseVersion: number }
   | { type: 'rollback'; key: PromptKey; version: number; baseVersion: number }
   | { type: 'scenario'; scenario: 'healthy' | 'outage' }
+export function emptyAIEngine(): AIEngineState {
+  return { weights: { ...defaultWeights }, scenario: 'healthy', activity: [], prompts: {
+    bio: { versions: [], draft: null }, equipment: { versions: [], draft: null },
+  } }
+}
 export function initialAIEngine(): AIEngineState {
   const at = '2026-10-21T08:00:00Z'
   return { weights: { ...defaultWeights }, scenario: 'healthy', activity: [], prompts: {

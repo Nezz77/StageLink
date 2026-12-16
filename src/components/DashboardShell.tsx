@@ -152,7 +152,7 @@ export default function DashboardShell({ role, navItems, activeTab, onNavigate, 
         <header className="sl-topbar">
           <div><button className="sl-topbar-label sl-topbar-home" onClick={onGoToLanding} aria-label="Go to landing page">WORKSPACE</button><span className="sl-topbar-divider">/</span><span>{navItems.find(item => item.id === activeTab)?.label ?? 'Discover'}</span></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span className="sl-demo-indicator"><i /> {backend.connected ? 'Signed-in preview' : 'Demo workspace'}</span>
+            <span className="sl-demo-indicator"><i /> {backend.connected ? 'Signed in' : 'Demo workspace'}</span>
             {!backend.connected && <DemoReset />}<NotificationCenter />
             {onOpenChat && (
               <button

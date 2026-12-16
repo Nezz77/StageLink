@@ -65,7 +65,7 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
   const showConnectedVerification = connected && account?.activeRole === role && tab === 'verification';
   const showConnectedOverview = connected && account?.activeRole === role && tab === 'overview';
   const showConnectedEarnings = connected && account?.activeRole === role && tab === 'earnings';
-  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification || showConnectedOverview || showConnectedEarnings}>
+  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification || showConnectedOverview || showConnectedEarnings || (connected && (tab === 'profile' || tab === 'payout'))}>
     {showConnectedOverview ? <ConnectedProviderOverview key={account.id + ':' + role} account={account} role={role} navigate={navigate}
       create={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }} /> :
       showConnectedDesk ? <ConnectedBookings key={account.id + ':' + tab} accountId={account.id} providerRole={role}
@@ -77,6 +77,7 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
       ? <ConnectedSupport key={account.id} account={account} initialCaseId={supportCaseId} onBookings={() => navigate('bookingdesk')} /> : showConnectedVerification
       ? <ConnectedVerification key={account.id + ':' + role} account={account} kind={role} /> : showConnectedEarnings
       ? <ConnectedProviderEarnings key={account.id + ':' + role} account={account} onPayoutAccount={() => navigate('payout')} />
+      : connected && tab === 'profile' ? <MemberProfile /> : connected && tab === 'payout' ? <PayoutAccount />
       : <div className="mg-page">
       <p className="mg-session-note">Demo workspace · Changes and saved drafts stay in this tab until refresh.</p>
       {tab === 'overview' && <><DashboardIntro eyebrow={artist ? 'YOUR ARTIST STUDIO' : 'RENTAL OPERATIONS'} title={artist ? 'The stage is' : 'Behind the'} emphasis={artist ? `yours, ${profile.name.split(' ')[0]}.` : 'great nights.'} description={artist ? 'Your next set, your next booking, and the work behind the music.' : 'Your equipment and events, ready for the next production.'} action={<button className="btn-primary" onClick={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }}><Plus size={16} />{artist ? 'Create a gig' : 'Add equipment'}</button>} />

@@ -52,7 +52,7 @@ export default function AdminDashboard({ onGoToLanding, roleControl, paymentTarg
     { id: 'support', icon: MessageCircle, label: 'Support', count: account?.activeRole === 'admin' ? undefined : pending('support') },
   ];
   return <DashboardShell controls={roleControl} role="admin" navItems={nav} activeTab={activeTab} onNavigate={navigate}
-    connectedContent={(activeTab === 'support' || activeTab === 'verification') && account?.activeRole === 'admin'}
+    connectedContent={account?.activeRole === 'admin'}
     onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())}>
     {activeTab === 'payments' && (account?.activeRole === 'admin'
       ? <ConnectedAdminPayments key={`${account.id}:${paymentTarget?.key}:${paymentId}`} initialBookingId={paymentId} />

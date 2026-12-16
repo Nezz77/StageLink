@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { motion, AnimatePresence, useScroll, useTransform, useMotionValueEvent } from 'motion/react';
-import ArtistCollectionCard from './ArtistCollectionCard';
-import BrowseArtistsPage from './BrowseArtistsPage';
 import ConnectedPublicCatalog from './ConnectedPublicCatalog';
+import PublicEquipmentReferences from './PublicEquipmentReferences';
 import ConnectedMarketplace from './ConnectedMarketplace';
 import type { CatalogItem, CatalogKind } from '../lib/connectedMarketplace';
-import RentEquipmentPage from './RentEquipmentPage';
-import CollectionDetailPage, { type CollectionListing } from './CollectionDetailPage';
-import { Icon, Stars } from './Icons';
+import { Icon } from './Icons';
 import { SwitchMode } from './SwitchMode';
 import { FaFire } from 'react-icons/fa';
 import { MdFavorite } from 'react-icons/md';
 import { MorphingDiscoveryBar, type Category } from './watermelon/morphing-discovery-bar';
-import PricingShowcase from './PricingShowcase';
 import MusicNoteField from './MusicNoteField';
 import { useMotionEnvironment } from '../lib/useMotionEnvironment';
 import { configuredSmsApiOrigin, smsPreferencesPath } from '../lib/smsPreferences';
@@ -35,28 +31,6 @@ const DISCOVERY_CATEGORIES: Category[] = [
   },
 ];
 
-const trendingArtists = [
-  { id: 1, name: 'Aria Nova', category: 'Solo Vocalist', genre: 'R&B / Soul', rating: 4.9, reviews: 312, price: '$450/hr', location: 'Los Angeles, CA', image: 'photo-1516450360452-9312f5e86fc7', bookings: 847, verified: true },
-  { id: 2, name: 'The Midnight Collective', category: 'Live Band', genre: 'Jazz / Funk', rating: 4.8, reviews: 198, price: '$1,200/event', location: 'New York, NY', image: 'photo-1470225620780-dba8ba36b745', bookings: 523, verified: true },
-  { id: 3, name: 'DJ Neon Pulse', category: 'DJ', genre: 'Electronic / House', rating: 4.7, reviews: 445, price: '$600/hr', location: 'Miami, FL', image: 'photo-1514525253161-7a46d19cd819', bookings: 1203, verified: true },
-  { id: 4, name: 'Luna Dance Co.', category: 'Dance Troupe', genre: 'Contemporary', rating: 4.9, reviews: 87, price: '$800/event', location: 'Chicago, IL', image: 'photo-1504609813442-a8924e83f76e', bookings: 234, verified: true },
-  { id: 5, name: 'Marco Strings', category: 'Solo Violinist', genre: 'Classical / Crossover', rating: 5.0, reviews: 63, price: '$350/hr', location: 'Boston, MA', image: 'photo-1493225457124-a3eb161ffa5f', bookings: 189, verified: true },
-  { id: 6, name: 'Sunset Brass', category: 'Brass Quartet', genre: 'Wedding / Events', rating: 4.6, reviews: 271, price: '$950/event', location: 'Austin, TX', image: 'photo-1511192336575-5a79af67a629', bookings: 678, verified: true },
-];
-
-const stats = [
-  { label: 'Artists on Platform', value: '12,400+' },
-  { label: 'Events Booked', value: '89,200+' },
-  { label: 'Cities Covered', value: '340+' },
-  { label: 'Avg. Response Time', value: '< 2 hrs' },
-];
-const connectedStats = [
-  { value: 'Performers', label: 'Artist collections' },
-  { value: 'Equipment', label: 'Rental listings' },
-  { value: 'Bookings', label: 'Requests and quotations' },
-  { value: 'Payments', label: 'Sandbox checkout' },
-];
-
 export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLogoTransition, showHeaderLogo, onBackgroundReady, onReturnToDashboard, onPublicBooking, onOpenFavorites, showFavorites, onCloseFavorites }: {
   onAuth: (type: 'login' | 'register_customer' | 'register_artist' | 'register_renter') => void;
   isDark: boolean;
@@ -65,17 +39,14 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
   showHeaderLogo: boolean;
   onBackgroundReady: () => void;
   onReturnToDashboard?: () => void;
-  onPublicBooking?: (item: CatalogItem) => void;
+  onPublicBooking: (item: CatalogItem) => void;
   onOpenFavorites: () => void;
   showFavorites: boolean;
   onCloseFavorites: () => void;
 }) {
-  const [landingTab, setActiveTab] = useState<'home' | 'browse' | 'rent' | 'detail' | 'search'>('home');
+  const [landingTab, setActiveTab] = useState<'home' | 'browse' | 'rent' | 'references' | 'search'>('home');
   const activeTab = showFavorites ? 'favorites' : landingTab;
-  const [selectedListing, setSelectedListing] = useState<CollectionListing | null>(null);
-  const [listingOrigin, setListingOrigin] = useState<'browse' | 'rent'>('browse');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('All');
   const [isHeroVideoPlaying, setIsHeroVideoPlaying] = useState(false);
   const heroVideoRef = useRef<HTMLVideoElement>(null);
 
@@ -122,22 +93,14 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
   const textOpacity = useTransform(scrollY, [0, 140], [0, 1]);
   const textY = useTransform(scrollY, [0, 140], [24, 0]);
   const videoOpacity = useTransform(scrollY, [140, 720], [1, 0]);
-  const filters = ['All', 'Vocalist', 'Band', 'DJ', 'Dancer', 'Classical'];
 
-  const navigate = (tab: 'home' | 'browse' | 'rent' | 'search', query = '') => {
+  const navigate = (tab: 'home' | 'browse' | 'rent' | 'references' | 'search', query = '') => {
     if (showFavorites) onCloseFavorites();
     setSearchQuery(query);
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
   const browsePublished = (kind: CatalogKind, query = '') => navigate(kind === 'gig' ? 'browse' : 'rent', query);
-
-  const openCollection = (listing: CollectionListing) => {
-    setSelectedListing(listing);
-    setListingOrigin(activeTab === 'rent' ? 'rent' : 'browse');
-    setActiveTab('detail');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
 
   const heroContainer = {
     hidden: { opacity: 0 },
@@ -281,7 +244,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
                   </p>
                   <div className="flex justify-center mb-12">
                     <MorphingDiscoveryBar categories={DISCOVERY_CATEGORIES}
-                      onSearch={query => navigate(onPublicBooking ? 'search' : 'browse', query)}
+                      onSearch={query => navigate('search', query)}
                       onCategory={id => {
                         if (id === 'favorites') onOpenFavorites();
                         else browsePublished('gig');
@@ -291,83 +254,7 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
               </div>
             </div>
 
-            {/* Stats */}
-            <section style={{ borderTop: '1px solid var(--color-border)', background: 'var(--color-surface)' }} className="py-8 px-6 relative z-10">
-              <div className="max-w-5xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-8">
-                {(onPublicBooking ? connectedStats : stats).map(s => (
-                  <div key={s.label} className="text-center">
-                    <div className="font-display text-2xl md:text-3xl font-bold text-white mb-1">{s.value}</div>
-                    <div className="text-xs text-slate-500 font-medium">{s.label}</div>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {/* Trending Artists */}
-            <section className="py-16 px-6 relative z-10 bg-[#07090f]">
-              <div className="max-w-7xl mx-auto">
-                <div className="flex items-center justify-between mb-8">
-                  <div>
-                    <h2 className="font-display text-3xl font-bold text-white mb-1">{onPublicBooking ? 'Artist Showcase' : 'Trending Artists'}</h2>
-                    <p className="text-slate-500 text-sm">{onPublicBooking ? 'Sample collections for exploring StageLink' : 'Most booked performers this month'}</p>
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {filters.map(f => (
-                      <button
-                        key={f}
-                        onClick={() => setActiveFilter(f)}
-                        className={`text-xs px-3 py-1.5 rounded-full border transition-all cursor-pointer ${activeFilter === f ? 'border-violet-500 bg-violet-500/10 text-violet-300' : 'border-slate-700 text-slate-400 hover:border-slate-500'}`}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex flex-col md:flex-row h-[500px] w-full gap-4">
-                  {trendingArtists.slice(0, 5).map((artist, i) => (
-                    <div key={artist.id} onClick={() => onPublicBooking ? browsePublished('gig') : onAuth('login')} className="relative group overflow-hidden rounded-3xl flex-1 hover:flex-[4] transition-all duration-700 ease-in-out cursor-pointer shadow-lg border border-slate-800/50 hover:border-violet-500/50" style={{ animationDelay: `${i * 0.05}s` }}>
-                      <img
-                        src={`https://images.unsplash.com/${artist.image}?w=800&h=800&fit=crop&auto=format`}
-                        alt={artist.name}
-                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
-                        onError={event => { event.currentTarget.src = '/dashboard-stage-fallback.svg'; }}
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/20 to-transparent opacity-70 group-hover:opacity-90 transition-opacity duration-500" />
-
-                      {/* Content (Visible on Hover) */}
-                      <div className="absolute inset-0 p-6 flex flex-col justify-end opacity-0 group-hover:opacity-100 transition-opacity duration-500 delay-75">
-                        <div className="translate-y-8 group-hover:translate-y-0 transition-transform duration-500">
-                          <span className="badge badge-violet mb-3 inline-block">{artist.category}</span>
-                          <div className="flex items-center gap-2 mb-1 overflow-hidden">
-                            <h3 className="font-display text-2xl font-bold text-white whitespace-nowrap overflow-hidden text-ellipsis">{artist.name}</h3>
-                            {artist.verified && <Icon.CheckCircle className="w-5 h-5 text-emerald-400 shrink-0" />}
-                          </div>
-                          <div className="flex items-center gap-4 text-sm text-slate-300 mb-4 whitespace-nowrap overflow-hidden text-ellipsis">
-                            <span className="flex items-center gap-1 shrink-0"><Icon.Star className="w-4 h-4 text-amber-400" /> {artist.rating}</span>
-                            <span className="font-mono text-amber-400 font-bold shrink-0">{artist.price}</span>
-                          </div>
-                          <button className="btn-primary w-full text-sm shrink-0 whitespace-nowrap">{onPublicBooking ? 'Browse collections' : 'View Profile & Book'}</button>
-                        </div>
-                      </div>
-
-                      {/* Vertical Label (Visible when NOT hovered) */}
-                      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 md:group-hover:opacity-0 transition-opacity duration-300 w-full px-2">
-                        <div className="flex flex-col items-center gap-3">
-                          <span className="w-8 h-8 rounded-full bg-slate-900/60 border border-slate-700/50 backdrop-blur-md flex items-center justify-center text-slate-300 shadow-md">
-                            <Icon.Star className="w-4 h-4" />
-                          </span>
-                          <h3 className="font-display font-bold text-white text-sm md:text-base text-center drop-shadow-md line-clamp-2 w-full px-1">{artist.name}</h3>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-
-            <PricingShowcase onBrowse={() => browsePublished('gig')} />
-            {onPublicBooking && <ConnectedPublicCatalog view="home" onBrowse={browsePublished} onRequest={onPublicBooking} />}
+            <ConnectedPublicCatalog view="home" onBrowse={browsePublished} onRequest={onPublicBooking} />
 
             {/* CTA Banner */}
             <section className="py-16 px-6 relative z-10 bg-[#07090f]">
@@ -409,32 +296,26 @@ export default function LandingPage({ onAuth, isDark, onThemeChange, isSplashLog
           </motion.div>
         )}
 
-        {activeTab === 'browse' && (
-          onPublicBooking ? <ConnectedPublicCatalog key={'public-gig:' + searchQuery} view="gig" initialQuery={searchQuery}
-            onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
-            <BrowseArtistsPage key={'browse:' + searchQuery} initialQuery={searchQuery} onOpenCollection={openCollection} />
-        )}
+        {activeTab === 'browse' && <ConnectedPublicCatalog key={'public-gig:' + searchQuery}
+          view="gig" initialQuery={searchQuery} onBrowse={browsePublished} onRequest={onPublicBooking} />}
 
-        {activeTab === 'rent' && (
-          onPublicBooking ? <ConnectedPublicCatalog key={'public-rental:' + searchQuery} view="rental" initialQuery={searchQuery}
-            onBrowse={browsePublished} onRequest={onPublicBooking} onExample={openCollection} /> :
-            <RentEquipmentPage key={'rent:' + searchQuery} initialQuery={searchQuery} onOpenCollection={openCollection} />
-        )}
+        {activeTab === 'rent' && <div key={'public-rental:' + searchQuery}>
+          <ConnectedPublicCatalog view="rental" initialQuery={searchQuery} onBrowse={browsePublished} onRequest={onPublicBooking} />
+          <div className="mx-auto max-w-7xl px-6 pb-12">
+            <button type="button" className="btn-ghost" onClick={() => navigate('references', searchQuery)}>
+              Browse equipment specifications
+            </button>
+          </div>
+        </div>}
 
-        {activeTab === 'search' && onPublicBooking && <ConnectedPublicCatalog key="public-search" view="search"
+        {activeTab === 'references' && <PublicEquipmentReferences key="references" initialQuery={searchQuery}
+          onBack={() => browsePublished('rental', searchQuery)} />}
+
+        {activeTab === 'search' && <ConnectedPublicCatalog key="public-search" view="search"
           initialQuery={searchQuery} onBrowse={browsePublished} onRequest={onPublicBooking} />}
 
         {activeTab === 'favorites' && <ConnectedMarketplace key="public-favorites" view="saved"
           onBrowse={() => browsePublished('gig')} onViewBookings={() => onReturnToDashboard?.()} />}
-
-        {activeTab === 'detail' && selectedListing && (
-          <CollectionDetailPage
-            key={`detail-${selectedListing.id}`}
-            listing={selectedListing}
-            showcase={Boolean(onPublicBooking)}
-            onBack={() => setActiveTab(listingOrigin)}
-          />
-        )}
       </AnimatePresence>
     </div>
   );
