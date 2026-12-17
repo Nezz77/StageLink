@@ -201,3 +201,20 @@ test('payment preparation refuses unrelated, nonpositive and duplicate options',
   const options = makePaymentOrderOptions(async () => deposit);
   await assert.rejects(options.create(bookingId, 'advance', signal), { code: 'INVALID_API_RESPONSE' });
 });
+
+test('embedded checkout accepts only a Stripe test client secret and sends the reviewed amount', async () => {
+  const order = launchOrder('stripe');
+  const amount = { currency: 'LKR', amountMinor: order.amountMinor };
+  const clientSecret = 'cs_test_fixture_secret_example';
+  const checkout = makeSandboxCheckout(async (path, request) => {
+    assert.equal(path, 'payment-orders/' + order.id + '/sessions/stripe');
+    assert.deepEqual(request, { method: 'POST', body: { ...amount, embedded: true }, signal });
+    return { clientSecret, expiresAt };
+  });
+  assert.deepEqual(await checkout.startEmbeddedStripe(order, signal, amount), { clientSecret });
+
+  for (const response of [stripeSession, { clientSecret: clientSecret.replace('cs_test_', 'cs_live_'), expiresAt }]) {
+    await assert.rejects(makeSandboxCheckout(async () => response).startEmbeddedStripe(order, signal, amount),
+      { code: 'INVALID_API_RESPONSE' });
+  }
+});

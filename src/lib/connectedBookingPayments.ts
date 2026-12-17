@@ -20,6 +20,7 @@ export const checkoutReasons = {
 
 export type Gateway = keyof typeof gateways;
 export type StripeCharge = { currency: keyof typeof paymentCurrencies; amountMinor: number };
+export type StripeEmbeddedSession = { clientSecret: string };
 type StripeCurrencyOptions = { options: StripeCharge[]; rateUpdatedAt: string | null };
 export type PayHereBilling = {
   firstName: string; lastName: string; phone: string; address: string; city: string; country: string;
@@ -185,6 +186,14 @@ export function makeSandboxCheckout(request: (path: string, options?: ApiRequest
       const options = row.options.map(option => stripeCharge(option, order));
       if (new Set(options.map(option => option.currency)).size !== options.length) throw invalid();
       return { options, rateUpdatedAt: row.rateUpdatedAt };
+    },
+    async startEmbeddedStripe(order: BookingPayment, signal: AbortSignal, charge: StripeCharge): Promise<StripeEmbeddedSession> {
+      if (!canStartCheckout(order, 'stripe')) throw invalid();
+      const body = { ...stripeCharge(charge, order), embedded: true };
+      const row = apiObject(await request('payment-orders/' + order.id + '/sessions/stripe', { method: 'POST', body, signal }));
+      if (typeof row.clientSecret !== 'string' || row.clientSecret.length > 512 ||
+        !/^cs_test_[A-Za-z0-9_]+_secret_(?:[A-Za-z0-9_]|%[0-9a-fA-F]{2})+$/.test(row.clientSecret) || !isDate(row.expiresAt)) throw invalid();
+      return { clientSecret: row.clientSecret };
     },
     async start(order: BookingPayment, gateway: Gateway, billing: PayHereBilling | undefined, browserOrigin: string,
       signal: AbortSignal, charge?: StripeCharge): Promise<CheckoutLaunch> {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ExternalLink, ImagePlus } from 'lucide-react';
-import { connectedPortfolio, portfolioSource, portfolioVariant, type PortfolioAsset, type PortfolioInput, type PortfolioItem } from '../lib/connectedPortfolio';
+import { connectedPortfolio, portfolioSource, portfolioVariant, type PortfolioAsset, type PortfolioInput, type PortfolioItem, type PortfolioKind } from '../lib/connectedPortfolio';
 import ConfirmDialog from './ConfirmDialog';
 import ConnectedPortfolioPreview from './ConnectedPortfolioPreview';
 import { Badge, Empty, Notice, Panel } from './DashboardUI';
@@ -9,7 +9,8 @@ const failure = (issue: unknown) => issue instanceof Error ? issue.message : 'St
 const labels = { draft: 'Draft', pending: 'Under review', approved: 'Approved', rejected: 'Changes requested' };
 const inProgress = (asset: PortfolioAsset) => ['pending', 'uploading', 'staged', 'uploaded', 'processing'].includes(asset.status);
 
-export default function ConnectedPortfolioManager({ verified }: { verified: boolean }) {
+export default function ConnectedPortfolioManager({ verified, kind = 'artist' }: { verified: boolean; kind?: PortfolioKind }) {
+  const artist = kind === 'artist';
   const [items, setItems] = useState<PortfolioItem[] | null>(null);
   const [files, setFiles] = useState<PortfolioAsset[]>([]);
   const [error, setError] = useState('');
@@ -26,13 +27,13 @@ export default function ConnectedPortfolioManager({ verified }: { verified: bool
   useEffect(() => {
     if (!connectedPortfolio) return;
     const controller = new AbortController();
-    Promise.all([connectedPortfolio.list(controller.signal), connectedPortfolio.assets(controller.signal)]).then(([portfolio, assets]) => {
+    Promise.all([connectedPortfolio.list(controller.signal, kind), connectedPortfolio.assets(controller.signal, kind)]).then(([portfolio, assets]) => {
       if (controller.signal.aborted) return;
       setItems(portfolio);
       setFiles(assets);
     }).catch(issue => { if (!controller.signal.aborted) setError(failure(issue)); });
     return () => controller.abort();
-  }, [reload]);
+  }, [reload, kind]);
 
   useEffect(() => {
     if (!pending || !connectedPortfolio) return;
@@ -42,7 +43,7 @@ export default function ConnectedPortfolioManager({ verified }: { verified: bool
     let remaining = 16;
     async function check() {
       try {
-        const available = await api.assets(controller.signal);
+        const available = await api.assets(controller.signal, kind);
         if (controller.signal.aborted) return;
         setFiles(available);
         if (--remaining > 0 && available.some(file => file.status === 'uploaded' || file.status === 'processing')) timer = setTimeout(check, 2500);
@@ -52,7 +53,7 @@ export default function ConnectedPortfolioManager({ verified }: { verified: bool
     }
     timer = setTimeout(check, 2500);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [pending]);
+  }, [pending, kind]);
   useEffect(() => () => { active.current?.abort(); }, []);
 
   async function run(command: (api: NonNullable<typeof connectedPortfolio>, signal: AbortSignal) => Promise<void>, message: string) {
@@ -83,11 +84,11 @@ export default function ConnectedPortfolioManager({ verified }: { verified: bool
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const file = data.get('media');
-    if (!(file instanceof File) || file.size === 0) { setError('Choose a photo, audio track or video.'); return; }
+    if (!(file instanceof File) || file.size === 0) { setError(artist ? 'Choose a photo, audio track or video.' : 'Choose a photo.'); return; }
     const form = event.currentTarget;
     void run(async (api, signal) => {
-      const id = await api.upload(file, signal);
-      const library = await api.assets(signal);
+      const id = await api.upload(file, signal, artist ? 'portfolio' : 'equipment');
+      const library = await api.assets(signal, kind);
       if (signal.aborted) return;
       setFiles(library);
       setEditing('file');
@@ -107,7 +108,7 @@ export default function ConnectedPortfolioManager({ verified }: { verified: bool
         assetId: link ? null : chosen ?? editItem?.assetId ?? null, embedUrl: link ? portfolioSource(text('videoLink')) : null };
       if (!input.assetId && !input.embedUrl) throw Error('Choose a file with a ready preview.');
       void run(async (api, signal) => {
-        const result = await api.save(input, editItem, signal);
+        const result = await api.save(input, editItem, signal, kind);
         if (!signal.aborted) { setItems(result); close(); }
       }, 'Portfolio draft saved.');
     } catch (issue) { setError(failure(issue)); }
@@ -116,25 +117,26 @@ export default function ConnectedPortfolioManager({ verified }: { verified: bool
   function change(item: PortfolioItem, action: 'submit' | 'remove') {
     setRemoving(null);
     void run(async (api, signal) => {
-      const result = await api.change(item, action, signal);
+      const result = await api.change(item, action, signal, kind);
       if (!signal.aborted) setItems(result);
     }, action === 'submit' ? 'Portfolio item sent for review.' : 'Portfolio item removed.');
   }
 
   return <div className="mg-page" aria-busy={busy}>
-    <header className="sl-intro"><div><h1>Artist portfolio</h1><p>Share photos, audio auditions and performance reels with potential clients.</p></div></header>
+    <header className="sl-intro"><div><h1>{artist ? 'Artist portfolio' : 'Equipment portfolio'}</h1>
+      <p>{artist ? 'Share photos, audio auditions and performance reels with potential clients.' : 'Upload photos and submit them for review before using them in your rental listings.'}</p></div></header>
     <Notice error>{error}</Notice>
     <Notice>{notice}</Notice>
     <Panel title="Add media">
       <form onSubmit={upload}>
-        <label className="mg-field">Photo, audio or video<input type="file" name="media" required disabled={busy}
-          accept="image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/x-wav,video/mp4,video/webm" /></label>
-        <p>Photos up to 8 MB, audio up to 20 MB, and videos up to 40 MB.</p>
+        <label className="mg-field">{artist ? 'Photo, audio or video' : 'Photo'}<input type="file" name="media" required disabled={busy}
+          accept={artist ? 'image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/x-wav,video/mp4,video/webm' : 'image/jpeg,image/png,image/webp'} /></label>
+        <p>{artist ? 'Photos up to 8 MB, audio up to 20 MB, and videos up to 40 MB.' : 'JPG, PNG or WebP up to 8 MB.'}</p>
         <div className="mg-actions">
           <button className="btn-primary" type="submit" disabled={busy}><ImagePlus size={16} /> Upload media</button>
-          <button className="btn-ghost" type="button" disabled={busy} onClick={() => { setChosen(null); setEditing('link'); setError(''); }}>
+          {artist && <button className="btn-ghost" type="button" disabled={busy} onClick={() => { setChosen(null); setEditing('link'); setError(''); }}>
             <ExternalLink size={16} /> Add YouTube or Vimeo reel
-          </button>
+          </button>}
         </div>
       </form>
     </Panel>

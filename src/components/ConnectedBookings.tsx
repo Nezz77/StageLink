@@ -121,7 +121,8 @@ export function JourneyDrawer({ booking, provider, onClose, onUpdate, startInCon
           onPayments={!provider && journey?.agreed ? () => payments.current?.focus() : undefined} />}
       </div>
       {!provider && journey?.agreed && <div ref={payments} tabIndex={-1}>
-        <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} completionReportedAt={journey.reportedAt} />
+        <ConnectedBookingPayments key={'payments:' + booking.id} bookingId={booking.id} completionReportedAt={journey.reportedAt}
+          onPaymentSettled={refreshJourney} />
       </div>}
       {!provider && journey?.agreed && <ConnectedBookingDocuments key={'documents:' + booking.id} bookingId={booking.id} />}
       {provider && startInPayments && journey?.agreed && <div ref={providerDocuments} tabIndex={-1}>

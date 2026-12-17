@@ -49,9 +49,9 @@ const identities = {
   admin: { title: 'Control room', name: 'StageLink Admin', initials: 'AD', tag: 'Platform operations', note: 'Keep the show running.' },
 };
 
-export default function DashboardShell({ role, navItems, activeTab, onNavigate, onGoToLanding, onOpenChat, controls, children, connectedContent = false }: {
+export default function DashboardShell({ role, navItems, activeTab, onNavigate, onGoToLanding, onOpenChat, controls, children, connectedContent = false, avatarUrl }: {
   role: keyof typeof identities; navItems: DashboardNav[]; activeTab: string;
-  onNavigate: (tab: string) => void; onGoToLanding?: () => void; onOpenChat?: () => void; controls?: ReactNode; children: ReactNode; connectedContent?: boolean;
+  onNavigate: (tab: string) => void; onGoToLanding?: () => void; onOpenChat?: () => void; controls?: ReactNode; children: ReactNode; connectedContent?: boolean; avatarUrl?: string;
 }) {
   const { state: dashboard } = useDashboard();
   const { state: bookings } = useBooking();
@@ -146,7 +146,9 @@ export default function DashboardShell({ role, navItems, activeTab, onNavigate, 
           <p>{identity.note}</p><div className="sl-barcode" aria-hidden="true" />
           <span className="sl-pass-id">STAGELINK / {role.toUpperCase()}</span>
         </GlassSurface>}
-        <div className="sl-account" title={isCollapsed ? identity.name : undefined}><span className="sl-avatar">{identity.initials}</span><div className="sl-account-details"><strong>{identity.name}</strong><small>{identity.tag}</small></div></div>
+        <div className="sl-account" title={isCollapsed ? identity.name : undefined}><span className="sl-avatar">
+          {avatarUrl ? <img src={avatarUrl} alt="" className="size-full rounded-full object-cover" /> : identity.initials}
+        </span><div className="sl-account-details"><strong>{identity.name}</strong><small>{identity.tag}</small></div></div>
       </aside>
       <div className="sl-workspace">
         <header className="sl-topbar">

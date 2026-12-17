@@ -8,6 +8,7 @@ import {
 } from '../lib/connectedArtistGigs';
 import ConfirmDialog from './ConfirmDialog';
 import ConnectedArtistWriting from './ConnectedArtistWriting';
+import ListingPhotosPicker from './ListingPhotosPicker';
 import { BackButton, Badge, Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 
 const lkr = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
@@ -92,14 +93,17 @@ function TierFields({ id, initial, onEdit }: { id: GigTier['id']; initial?: GigT
   </fieldset>;
 }
 
-function GigEditor({ initial, account, onBack }: { initial: ArtistGig | null; account: ApiAccount; onBack: () => void }) {
+function GigEditor({ initial, account, onBack, onOpenArtistProfile }: {
+  initial: ArtistGig | null; account: ApiAccount; onBack: () => void; onOpenArtistProfile: () => void;
+}) {
   const [saved, setSaved] = useState(initial);
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [withPackages, setWithPackages] = useState(Boolean(initial?.packages.length));
+  const [photoItemIds, setPhotoItemIds] = useState(initial?.photoItemIds ?? []);
   const [dirty, setDirty] = useState(false);
   const [operation, setOperation] = useState<'save' | GigAction | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; needsArtistProfile?: boolean } | null>(null);
   const [notice, setNotice] = useState('');
   const [askArchive, setAskArchive] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -115,7 +119,7 @@ function GigEditor({ initial, account, onBack }: { initial: ArtistGig | null; ac
     const controller = new AbortController();
     active.current = controller;
     setOperation(command.action);
-    setError('');
+    setError(null);
     setNotice('');
     try {
       const result = command.action === 'save'
@@ -126,10 +130,14 @@ function GigEditor({ initial, account, onBack }: { initial: ArtistGig | null; ac
       setSaved(result);
       setTitle(result.title);
       setDescription(result.description);
+      setPhotoItemIds(result.photoItemIds);
       setDirty(false);
       setNotice({ save: 'Gig draft saved to your account.', publish: 'Your gig is published.', pause: 'Your gig is paused.', archive: '' }[command.action]);
     } catch (issue) {
-      if (!controller.signal.aborted) setError(failure(issue));
+      if (!controller.signal.aborted) setError({
+        message: failure(issue),
+        needsArtistProfile: issue instanceof ApiError && issue.code === 'ARTIST_PROFILE_NOT_APPROVED',
+      });
     } finally {
       if (active.current === controller) active.current = null;
       if (!controller.signal.aborted) setOperation(null);
@@ -138,8 +146,13 @@ function GigEditor({ initial, account, onBack }: { initial: ArtistGig | null; ac
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!dirty || active.current) return;
-    try { void write({ action: 'save', input: readGig(new FormData(event.currentTarget)) }); }
-    catch (issue) { setError(failure(issue)); }
+    try {
+      const photosChanged = photoItemIds.join(',') !== (saved?.photoItemIds ?? []).join(',');
+      void write({ action: 'save', input: {
+        ...readGig(new FormData(event.currentTarget)), ...(photosChanged ? { photoItemIds } : {}),
+      } });
+    }
+    catch (issue) { setError({ message: failure(issue) }); }
   }
   function transition(action: GigAction) {
     setAskArchive(false);
@@ -154,13 +167,14 @@ function GigEditor({ initial, account, onBack }: { initial: ArtistGig | null; ac
       onApply={suggestion => { if ('title' in suggestion) { setTitle(suggestion.title); setDescription(suggestion.description); markDirty(); } }} />
     <Panel title="Gig draft">
       <Notice>{unpublished && 'Your published gig shows the previous version until you publish these changes.'}</Notice>
-      <Notice error>{error}</Notice>
+      <Notice error>{error && !error.needsArtistProfile ? error.message : null}</Notice>
       <Notice>{notice}</Notice>
       <form onSubmit={save} onChange={markDirty}>
         <fieldset disabled={operation !== null} className="m-0 min-w-0 border-0 p-0">
           <label className="mg-field">Gig title<input name="title" required maxLength={120} value={title} onChange={event => setTitle(event.target.value)} /></label>
           <label className="mg-field">Gig description<textarea name="description" rows={4} required maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} /></label>
           <label className="mg-field">Starting price (LKR)<input name="price" inputMode="decimal" required maxLength={10} defaultValue={decimal(initial?.priceMinor)} /></label>
+          <ListingPhotosPicker ids={photoItemIds} kind="artist" onChange={ids => { setPhotoItemIds(ids); markDirty(); }} />
           <label className="flex items-center gap-2 py-3"><input type="checkbox" name="packages" checked={withPackages} onChange={event => setWithPackages(event.target.checked)} /> Offer Standard, Deluxe and VIP packages</label>
           <fieldset className="m-0 min-w-0 border-0 p-0" hidden={!withPackages} disabled={!withPackages}>
             {gigTierIds.map(id => <TierFields key={id} id={id} initial={initial?.packages.find(tier => tier.id === id)} onEdit={markDirty} />)}
@@ -171,6 +185,10 @@ function GigEditor({ initial, account, onBack }: { initial: ArtistGig | null; ac
     </Panel>
     {saved && <Panel title="Catalog visibility">
       {!account.emailVerified && <Notice>Verify your email before publishing.</Notice>}
+      {error?.needsArtistProfile && <>
+        <Notice error>{error.message} Save and submit your artist profile for admin review.</Notice>
+        <button type="button" className="btn-ghost" disabled={operation !== null} onClick={onOpenArtistProfile}>Open artist profile</button>
+      </>}
       {dirty && <p>Save your draft before changing its visibility.</p>}
       <div className="mg-actions">
         {(saved.status !== 'published' || unpublished) && <button className="btn-primary" disabled={dirty || operation !== null || !account.emailVerified}
@@ -187,7 +205,9 @@ function GigEditor({ initial, account, onBack }: { initial: ArtistGig | null; ac
   </div>;
 }
 
-export default function ConnectedArtistGigs({ account, initiallyNew }: { account: ApiAccount; initiallyNew: boolean }) {
+export default function ConnectedArtistGigs({ account, initiallyNew, onOpenArtistProfile }: {
+  account: ApiAccount; initiallyNew: boolean; onOpenArtistProfile: () => void;
+}) {
   const [gigs, setGigs] = useState<ArtistGig[] | null>(null);
   const [editing, setEditing] = useState<ArtistGig | 'new' | null>(initiallyNew ? 'new' : null);
   const [attempt, setAttempt] = useState(0);
@@ -209,7 +229,7 @@ export default function ConnectedArtistGigs({ account, initiallyNew }: { account
   }, [account.id, attempt, editing]);
 
   if (editing) return <GigEditor key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing}
-    account={account} onBack={() => { setGigs(null); setEditing(null); }} />;
+    account={account} onOpenArtistProfile={onOpenArtistProfile} onBack={() => { setGigs(null); setEditing(null); }} />;
 
   return <div className="mg-page" aria-busy={loading}>
     <header className="sl-intro"><div><h1>My gigs</h1><p>Manage the performances clients can discover and book.</p></div>
