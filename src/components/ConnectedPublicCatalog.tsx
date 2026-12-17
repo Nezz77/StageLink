@@ -5,6 +5,8 @@ import CollectionBrowsePage from './CollectionBrowsePage';
 import type { CollectionListing } from './CollectionDetailPage';
 import ConnectedPublicPortfolio from './ConnectedPublicPortfolio';
 import { Empty, Modal, SearchField } from './DashboardUI';
+import type { ListingPhoto } from '../lib/connectedPortfolio';
+import { useListingPhotoSources } from '../lib/useListingPhotoSources';
 
 type Props = {
   view: 'home' | 'search' | CatalogKind;
@@ -21,6 +23,15 @@ const groups = [
   { kind: 'gig', items: 'gigs', title: 'Artist listings', browse: 'Browse artists' },
   { kind: 'rental', items: 'rentals', title: 'Rental listings', browse: 'Browse rentals' },
 ] as const;
+
+function PublicListingPhotos({ photos }: { photos?: ListingPhoto[] }) {
+  const sources = useListingPhotoSources(photos);
+  if (!sources.length) return null;
+  return <div className="mb-4 grid grid-cols-2 gap-2" aria-label="Listing photos">
+    {sources.map((photo, index) => <img key={photo.itemId} src={photo.url} alt={photo.caption}
+      className={index === 0 ? 'col-span-2 w-full max-h-72 rounded-lg object-cover' : 'h-32 w-full rounded-lg object-cover'} />)}
+  </div>;
+}
 
 function Feed({ onBrowse, onRequest, onPortfolio }: CatalogNavigation) {
   const [feed, setFeed] = useState<PublicCatalogFeed | null>(null);
@@ -98,7 +109,7 @@ function SearchCatalog({ kind, initialQuery, onRequest, onPortfolio }: {
       const collections: CollectionListing[] = items.map(item => ({
         id: item.targetId, name: item.title,
         description: [item.provider, item.city, money.format(item.priceMinor / 100) + (artist ? ' base price' : ' / day')].filter(Boolean).join(' · '),
-        type, images: ['/dashboard-stage-fallback.svg'],
+        type, images: ['/dashboard-stage-fallback.svg'], portfolioPhotos: item.photos,
       }));
       return <CollectionBrowsePage
         type={type} title={artist ? 'Browse Collections' : 'Rent Equipment'}
@@ -112,6 +123,7 @@ function SearchCatalog({ kind, initialQuery, onRequest, onPortfolio }: {
       />;
     }} />
     {selected && <Modal title={selected.title} onClose={() => setSelected(null)}>
+      <PublicListingPhotos photos={selected.photos} />
       <p>{[selected.provider, selected.city].filter(Boolean).join(' · ')}</p>
       <p>{money.format(selected.priceMinor / 100)}{artist ? ' base price' : ' / day'}</p>
       <div className="pw-actions">

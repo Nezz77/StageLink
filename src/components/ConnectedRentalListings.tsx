@@ -11,6 +11,7 @@ import { equipmentErrors, specFields } from '../lib/equipmentSpecs';
 import ConfirmDialog from './ConfirmDialog';
 import ConnectedEquipmentReference from './ConnectedEquipmentReference';
 import ConnectedInventoryUnits from './ConnectedInventoryUnits';
+import ListingPhotosPicker from './ListingPhotosPicker';
 import { BackButton, Badge, Empty, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 
 const currency = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
@@ -89,6 +90,7 @@ function RentalEditor({ initial, inventory, verified, onChange, onClose }: {
   const [record, setRecord] = useState(initial);
   const [kind, setKind] = useState<RentalKind>(initial?.kind ?? 'equipment');
   const [form, setForm] = useState(() => fields(initial));
+  const [photoItemIds, setPhotoItemIds] = useState(initial?.photoItemIds ?? []);
   const [deposit, setDeposit] = useState(() => policyFields(initial?.depositPolicy));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -96,7 +98,8 @@ function RentalEditor({ initial, inventory, verified, onChange, onClose }: {
   const [confirmArchive, setConfirmArchive] = useState(false);
   const active = useRef<AbortController | null>(null);
   const referenceId = useId();
-  const detailsDirty = JSON.stringify(form) !== JSON.stringify(fields(record)) || (!record && kind !== 'equipment');
+  const photosChanged = photoItemIds.join(',') !== (record?.photoItemIds ?? []).join(',');
+  const detailsDirty = JSON.stringify(form) !== JSON.stringify(fields(record)) || photosChanged || (!record && kind !== 'equipment');
   const policyDirty = JSON.stringify(deposit) !== JSON.stringify(policyFields(record?.depositPolicy));
   const dirty = detailsDirty || policyDirty;
   const guard = useDraftGuard(dirty, 'Your latest edits are unsaved. Return to save them or discard them to leave the listing.');
@@ -131,10 +134,11 @@ function RentalEditor({ initial, inventory, verified, onChange, onClose }: {
     event.preventDefault();
     if (!api) return;
     let value: RentalDetails;
-    try { value = listingDetails(kind, form); }
+    try { value = { ...listingDetails(kind, form), ...(photosChanged ? { photoItemIds } : {}) }; }
     catch (issue) { setError(failure(issue)); return; }
     void write(signal => record ? api.save(record, value, signal) : api.create(kind, value, signal), result => {
       setForm(fields(result));
+      setPhotoItemIds(result.photoItemIds);
       setNotice(record ? 'Listing draft updated.' : 'Listing draft saved.');
     });
   }
@@ -223,6 +227,7 @@ function RentalEditor({ initial, inventory, verified, onChange, onClose }: {
               <button type="button" className="btn-ghost" onClick={() => setBundle(id, null)}>Remove unavailable item</button>
             </div>)}
           </fieldset>}
+          <ListingPhotosPicker ids={photoItemIds} kind="renter" onChange={ids => { setPhotoItemIds(ids); setError(''); }} />
           <button className="btn-primary justify-self-start" type="submit" disabled={Boolean(record && !detailsDirty)}>{record ? 'Save draft changes' : 'Save listing draft'}</button>
         </fieldset>
       </form>

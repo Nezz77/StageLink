@@ -17,6 +17,7 @@ import { Landmark, ShieldCheck, LifeBuoy } from 'lucide-react';
 import ListingManager from './ListingManager';
 import ConnectedRentalListings from './ConnectedRentalListings';
 import ConnectedArtistGigs from './ConnectedArtistGigs';
+import { useArtistAvatar } from './ArtistProfilePicture';
 import ConnectedProviderCalendar from './ConnectedProviderCalendar';
 import MemberProfile from './MemberProfile';
 import PortfolioManager from './PortfolioManager';
@@ -31,9 +32,11 @@ export type ProviderDashboardProps = { onGoToLanding?: () => void; roleControl?:
 export default function ProviderDashboard({ role, onGoToLanding, roleControl, onOpenWorkspace, initialSupportCaseId }: ProviderDashboardProps & { role: 'artist' | 'renter' }) {
   const { state } = useBooking(); const { state: dashboard } = useDashboard();
   const { connected, account } = useBackendAccount();
+  const artistAvatar = useArtistAvatar(connected && role === 'artist' && account?.activeRole === 'artist' ? account.id : undefined);
   const [inspectionId, setInspectionId] = useState<string | null>(null);
   const [tab, setTab] = useState(initialSupportCaseId ? 'support' : 'overview'), [newListing, setNewListing] = useState(false), [search, setSearch] = useState(''), [rentalFilter, setRentalFilter] = useState('active');
   const [supportCaseId, setSupportCaseId] = useState(initialSupportCaseId);
+  const [profileSection, setProfileSection] = useState<'contact' | 'provider'>('contact');
   const profile = dashboard.profiles[role], artist = role === 'artist';
   const bookings = state.bookings.filter(record => bookingService(record).role === role);
   const requests = bookings.filter(record => record.status === 'pending');
@@ -46,11 +49,12 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
     { id: 'requests', icon: Clock3, label: 'Requests', count: connected ? undefined : requests.length }, { id: 'messages', icon: MessageCircle, label: 'Messages' },
     { id: artist ? 'gigs' : 'inventory', icon: artist ? Music2 : Package, label: artist ? 'My Gigs' : 'Inventory' },
     ...(!artist ? [{ id: 'rentals', icon: Repeat, label: 'Active Rentals' }] : []), { id: 'calendar', icon: CalendarDays, label: 'Calendar' },
-    ...(artist ? [{ id: 'portfolio', icon: Image, label: 'Portfolio' }] : []), { id: 'earnings', icon: CreditCard, label: 'Earnings' }, { id: 'profile', icon: UserRound, label: 'Profile' },
+    ...(artist || connected ? [{ id: 'portfolio', icon: Image, label: 'Portfolio' }] : []), { id: 'earnings', icon: CreditCard, label: 'Earnings' }, { id: 'profile', icon: UserRound, label: 'Profile' },
     { id: 'payout', icon: Landmark, label: 'Payout account' }, { id: 'availability', icon: CalendarDays, label: 'Availability' }, { id: 'verification', icon: ShieldCheck, label: 'Verification' }, { id: 'support', icon: LifeBuoy, label: 'Help & disputes' },
   ];
-  const navigate = (next: string) => requestDashboardNavigation(() => {
+  const navigate = (next: string, section: 'contact' | 'provider' = 'contact') => requestDashboardNavigation(() => {
     if (next !== 'support') setSupportCaseId(undefined);
+    if (next === 'profile') setProfileSection(section);
     if (connected && (next === 'bookingdesk' || next === 'requests' || next === 'calendar')) { setTab(next); setNewListing(false); }
     else if (['bookingdesk', 'messages', 'requests', 'calendar'].includes(next)) onOpenWorkspace(next === 'bookingdesk' ? 'bookings' : next === 'messages' ? 'chat' : next as WorkspaceSection);
     else { setTab(next); setNewListing(false); }
@@ -60,20 +64,20 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
   const showConnectedInventory = connected && account?.activeRole === 'renter' && role === 'renter' && tab === 'inventory';
   const showConnectedGigs = connected && account?.activeRole === 'artist' && artist && tab === 'gigs';
   const showConnectedCalendar = connected && account?.activeRole === role && (tab === 'calendar' || tab === 'availability');
-  const showConnectedPortfolio = connected && account?.activeRole === 'artist' && artist && tab === 'portfolio';
+  const showConnectedPortfolio = connected && account?.activeRole === role && tab === 'portfolio';
   const showConnectedSupport = connected && account?.activeRole === role && tab === 'support';
   const showConnectedVerification = connected && account?.activeRole === role && tab === 'verification';
   const showConnectedOverview = connected && account?.activeRole === role && tab === 'overview';
   const showConnectedEarnings = connected && account?.activeRole === role && tab === 'earnings';
-  return <DashboardShell role={role} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification || showConnectedOverview || showConnectedEarnings || (connected && (tab === 'profile' || tab === 'payout'))}>
+  return <DashboardShell role={role} avatarUrl={artistAvatar.url} controls={roleControl} navItems={nav} activeTab={tab} onNavigate={navigate} onGoToLanding={() => requestDashboardNavigation(() => onGoToLanding?.())} onOpenChat={() => navigate('messages')} connectedContent={showConnectedDesk || showConnectedInventory || showConnectedGigs || showConnectedCalendar || showConnectedPortfolio || showConnectedSupport || showConnectedVerification || showConnectedOverview || showConnectedEarnings || (connected && (tab === 'profile' || tab === 'payout'))}>
     {showConnectedOverview ? <ConnectedProviderOverview key={account.id + ':' + role} account={account} role={role} navigate={navigate}
       create={() => { setNewListing(true); setTab(artist ? 'gigs' : 'inventory'); }} /> :
       showConnectedDesk ? <ConnectedBookings key={account.id + ':' + tab} accountId={account.id} providerRole={role}
       heading={tab === 'rentals' ? 'Active rentals' : undefined} initialStatus={tab === 'requests' ? 'held' : tab === 'rentals' ? 'agreed' : ''} /> : showConnectedInventory
       ? <ConnectedRentalListings key={account.id} initiallyNew={newListing} /> : showConnectedGigs
-      ? <ConnectedArtistGigs key={account.id} account={account} initiallyNew={newListing} /> : showConnectedCalendar
+      ? <ConnectedArtistGigs key={account.id} account={account} initiallyNew={newListing} onOpenArtistProfile={() => navigate('profile', 'provider')} /> : showConnectedCalendar
       ? <ConnectedProviderCalendar key={account.id + ':' + role} accountId={account.id} view={tab} onNavigate={navigate} /> : showConnectedPortfolio
-      ? <ConnectedPortfolioManager key={account.id} verified={account.emailVerified} /> : showConnectedSupport
+      ? <ConnectedPortfolioManager key={account.id + ':' + role} kind={role} verified={account.emailVerified} /> : showConnectedSupport
       ? <ConnectedSupport key={account.id} account={account} initialCaseId={supportCaseId} onBookings={() => navigate('bookingdesk')} /> : showConnectedVerification
       ? <ConnectedVerification key={account.id + ':' + role} account={account} kind={role} /> : showConnectedEarnings
       ? <ConnectedProviderEarnings key={account.id + ':' + role} account={account} onPayoutAccount={() => navigate('payout')} />
@@ -92,7 +96,7 @@ export default function ProviderDashboard({ role, onGoToLanding, roleControl, on
       {tab === 'verification' && <CasePortal mode="verification" />}
       {tab === 'support' && <CasePortal mode="support" />}
       {tab === 'portfolio' && <PortfolioManager />}
-      {tab === 'profile' && <MemberProfile />}
+      {tab === 'profile' && <MemberProfile key={profileSection} initialSection={profileSection} artistAvatar={artistAvatar} />}
       {tab === 'earnings' && <ProviderFinances onPayment={id => onOpenWorkspace('payments', id)} />}
       {tab === 'rentals' && <><DashboardIntro eyebrow="EQUIPMENT / OUT IN THE WORLD" title="Keep every" emphasis="production moving." description="Track accepted rentals, coordinate handover and report completion from the linked booking." /><div className="mg-toolbar"><SearchField value={search} onChange={setSearch} label="Search rentals" /><label className="mg-filter">Rental status<select aria-label="Rental status" value={rentalFilter} onChange={event => setRentalFilter(event.target.value)}><option value="active">Upcoming & active</option><option value="completed">Completed</option><option value="all">All rentals</option></select></label></div>{inspectionId && bookings.find(r=>r.id===inspectionId) && <><button className="btn-ghost" onClick={()=>setInspectionId(null)}>Close inspection</button><EquipmentInspection key={inspectionId} record={bookings.find(r=>r.id===inspectionId)!} /></>}<Panel title="Your rental schedule">{rentals.length ? rentals.map(record => <article className="mg-row" key={record.id}><Package size={24} /><div><Badge value={record.status} /><h3>{record.event}</h3><p>{bookingService(record).name} · {record.date} · {record.start}–{record.end}</p><p>{record.venue}</p></div><strong>{money(record.ledger.quoteCents)}</strong><button className="btn-ghost" onClick={() => setInspectionId(record.id)}>Handover & return inspection</button><button className="btn-primary" onClick={() => onOpenWorkspace('bookings', record.id)}>Manage rental<ArrowUpRight size={15} /></button></article>) : <Empty title="No rentals match this view.">Accepted equipment bookings appear here.</Empty>}</Panel></>}
     </div>}

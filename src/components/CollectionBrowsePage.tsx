@@ -135,6 +135,7 @@ export default function CollectionBrowsePage({
           {visibleListings.map((listing) => (
             <motion.div
               key={listing.id}
+              className="collection-card-slot"
               variants={{
                 hidden: { opacity: 0, y: 40 },
                 show: {

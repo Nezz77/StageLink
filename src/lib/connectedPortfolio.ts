@@ -8,6 +8,7 @@ const reviewStates = ['draft', 'pending', 'approved', 'rejected'] as const;
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const variants = ['display', 'preview', 'poster'] as const;
 type Variant = typeof variants[number];
+export type PortfolioKind = 'artist' | 'renter';
 type AssetKind = typeof types[number];
 type Request = (path: string, options?: ApiRequest) => Promise<unknown>;
 export type PortfolioAsset = {
@@ -28,7 +29,7 @@ const nullableText = (value: unknown, max: number): value is string | null =>
   value === null || (typeof value === 'string' && value.length <= max);
 const canonicalEmbed = /^(https:\/\/www\.youtube-nocookie\.com\/embed\/[\w-]{11}|https:\/\/player\.vimeo\.com\/video\/[0-9]{6,12})$/;
 
-function asset(value: unknown, purpose: 'portfolio' | 'equipment' = 'portfolio'): PortfolioAsset {
+function asset(value: unknown, purpose: 'portfolio' | 'equipment' | 'avatar' = 'portfolio'): PortfolioAsset {
   const row = apiObject(value);
   if (!isId(row.id) || row.purpose !== purpose || typeof row.filename !== 'string' || !row.filename.trim() || row.filename.length > 120 ||
       !option(types, row.mime) || !option(assetStates, row.status) || !nullableText(row.reason, 2000) ||
@@ -58,10 +59,10 @@ function item(value: unknown): PortfolioItem {
     embedUrl: row.embedUrl, caption: row.caption, transcript: row.transcript, featured: row.featured, asset: media };
 }
 
-function list(value: unknown) {
+function list(value: unknown, kind: PortfolioKind = 'artist') {
   const { items } = apiObject(value);
   if (!Array.isArray(items) || items.length > 100) throw invalid();
-  const group = items.filter(value => apiObject(value).kind === 'artist').map(item);
+  const group = items.filter(value => apiObject(value).kind === kind).map(item);
   if (new Set(group.map(entry => entry.id)).size !== group.length) throw invalid();
   return group;
 }
@@ -80,18 +81,52 @@ export function portfolioVariant(media: PortfolioAsset) {
   return media.status === 'ready' && media.variants.includes(variant) ? variant : null;
 }
 
+export type ListingPhoto = { itemId: string; assetId: string; caption: string };
+
+export function isReadyPhoto(item: PortfolioItem): item is PortfolioItem & { asset: PortfolioAsset } {
+  return item.status === 'approved' && !!item.asset && item.asset.mime.startsWith('image/') &&
+    portfolioVariant(item.asset) === 'display';
+}
+
 export function makePortfolio(authenticated: Request, publicRequest: Request, origin: string, download: typeof fetch = fetch) {
+  async function downloadPreview(assetId: string, variant: Variant, mime: string, signal: AbortSignal, publicItemId?: string) {
+    if (!isId(assetId) || (publicItemId !== undefined && !isId(publicItemId))) throw invalid();
+    const access = apiObject(publicItemId
+      ? await publicRequest('public/media/' + publicItemId + '/access', { query: { variant }, signal })
+      : await authenticated('assets/' + assetId + '/access', { method: 'POST', body: { variant }, signal }));
+    const path = '/api/v1/media/content/' + assetId;
+    if (access.expiresIn !== 60 || typeof access.url !== 'string' || access.url.length > 2048 ||
+        !access.url.startsWith(path + '?token=')) throw invalid();
+    const url = new URL(access.url, origin);
+    if (url.origin !== origin || url.pathname !== path || url.hash || url.searchParams.size !== 1 ||
+        !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(url.searchParams.get('token') ?? '')) throw invalid();
+    const response = await download(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    const maxBytes = 9 * 1024 * 1024;
+    if (!response.ok || response.headers.get('Content-Type') !== mime || Number(response.headers.get('Content-Length')) > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new ApiError(response.status, 'PREVIEW_UNAVAILABLE', 'This preview is unavailable. Try loading it again.');
+    }
+    const preview = await response.blob();
+    if (preview.size < 1 || preview.size > maxBytes) throw invalid();
+    return preview;
+  }
+
   return {
-    async list(signal: AbortSignal) { return list(await authenticated('me/portfolio', { signal })); },
-    async assets(signal: AbortSignal) {
+    async list(signal: AbortSignal, kind: PortfolioKind = 'artist') { return list(await authenticated('me/portfolio', { signal }), kind); },
+    async assets(signal: AbortSignal, kind: PortfolioKind = 'artist') {
       const { assets } = apiObject(await authenticated('me/assets', { signal }));
       if (!Array.isArray(assets) || assets.length > 100) throw invalid();
-      return assets.filter(value => apiObject(value).purpose === 'portfolio').map(value => asset(value));
+      const purpose = kind === 'renter' ? 'equipment' : 'portfolio';
+      return assets.filter(value => apiObject(value).purpose === purpose).map(value => asset(value, purpose));
     },
-    async upload(file: File, signal: AbortSignal) {
+    async upload(file: File, signal: AbortSignal, purpose: 'portfolio' | 'avatar' | 'equipment' = 'portfolio') {
       const mime = file.type === 'audio/x-wav' ? 'audio/wav' : file.type;
       const limit = (mime.startsWith('image/') ? 8 : mime.startsWith('audio/') ? 20 : 40) * 1024 * 1024;
       const filename = file.name.trim();
+      if (purpose !== 'portfolio' && (!mime.startsWith('image/') || !option(types, mime) || file.size < 1 || file.size > limit)) {
+        throw Error('Choose a JPG, PNG or WebP image up to 8 MB.');
+      }
       if (!option(types, mime) || !/^[^\x00-\x1f\x7f/\\]{1,120}$/.test(filename) || file.size < 1 || file.size > limit) {
         throw Error('Choose JPG, PNG or WebP up to 8 MB, MP3 or WAV up to 20 MB, or MP4 or WebM up to 40 MB. Use a filename up to 120 characters.');
       }
@@ -100,22 +135,34 @@ export function makePortfolio(authenticated: Request, publicRequest: Request, or
       signal.throwIfAborted();
       const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
       const saved = asset(await authenticated('assets/uploads', { method: 'POST',
-        body: { purpose: 'portfolio', filename, mime, bytes: binary.byteLength, sha256 }, signal }));
+        body: { purpose, filename, mime, bytes: binary.byteLength, sha256 }, signal }), purpose);
       if (saved.status !== 'pending' || saved.mime !== mime) throw invalid();
       await authenticated('assets/' + saved.id + '/content', { method: 'PUT', binary, signal });
       await authenticated('assets/' + saved.id + '/finalize', { method: 'POST', signal });
       return saved.id;
     },
-    async save(input: PortfolioInput, current: PortfolioItem | null, signal: AbortSignal) {
-      const fields = { kind: 'artist', ...input };
+    async avatarLibrary(signal: AbortSignal) {
+      const { assets, avatarAssetId } = apiObject(await authenticated('me/assets', { signal }));
+      if (!Array.isArray(assets) || assets.length > 100 || (avatarAssetId !== null && !isId(avatarAssetId))) throw invalid();
+      return { avatarAssetId, assets: assets.filter(value => apiObject(value).purpose === 'avatar').map(value => asset(value, 'avatar')) };
+    },
+    async setAvatar(assetId: string | null, signal: AbortSignal) {
+      if (assetId !== null && !isId(assetId)) throw invalid();
+      await authenticated('me/avatar', { method: 'PUT', body: { assetId }, signal });
+    },
+    photoPreview(assetId: string, signal: AbortSignal, publicItemId?: string) {
+      return downloadPreview(assetId, 'display', 'image/webp', signal, publicItemId);
+    },
+    async save(input: PortfolioInput, current: PortfolioItem | null, signal: AbortSignal, kind: PortfolioKind = 'artist') {
+      const fields = { kind, ...input };
       const saved = current
         ? await authenticated('me/portfolio/' + current.id, { method: 'PATCH', body: { ...fields, revision: current.revision }, signal })
         : await authenticated('me/portfolio', { method: 'POST', body: fields, signal });
-      return list(saved);
+      return list(saved, kind);
     },
-    async change(current: PortfolioItem, action: 'submit' | 'remove', signal: AbortSignal) {
+    async change(current: PortfolioItem, action: 'submit' | 'remove', signal: AbortSignal, kind: PortfolioKind = 'artist') {
       const results = list(await authenticated('me/portfolio/' + current.id + '/' + action,
-        { method: 'POST', body: { revision: current.revision }, signal }));
+        { method: 'POST', body: { revision: current.revision }, signal }), kind);
       const next = results.find(row => row.id === current.id);
       if (action === 'remove' ? next : next?.status !== 'pending' || next.revision <= current.revision) throw invalid();
       return results;
@@ -144,26 +191,8 @@ export function makePortfolio(authenticated: Request, publicRequest: Request, or
       const media = entry.asset;
       const variant = media && portfolioVariant(media);
       if (!media || !variant) throw Error('This preview is still being prepared.');
-      const access = apiObject(publicView
-        ? await publicRequest('public/media/' + entry.id + '/access', { query: { variant }, signal })
-        : await authenticated('assets/' + media.id + '/access', { method: 'POST', body: { variant }, signal }));
-      const path = '/api/v1/media/content/' + media.id;
-      if (access.expiresIn !== 60 || typeof access.url !== 'string' || access.url.length > 2048 ||
-          !access.url.startsWith(path + '?token=')) throw invalid();
-      const url = new URL(access.url, origin);
-      if (url.origin !== origin || url.pathname !== path || url.hash || url.searchParams.size !== 1 ||
-          !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(url.searchParams.get('token') ?? '')) throw invalid();
-      const response = await download(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-        credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store' });
       const mime = variant === 'display' ? 'image/webp' : media.mime.startsWith('audio/') ? 'audio/mpeg' : 'video/mp4';
-      const maxBytes = 9 * 1024 * 1024;
-      if (!response.ok || response.headers.get('Content-Type') !== mime || Number(response.headers.get('Content-Length')) > maxBytes) {
-        await response.body?.cancel().catch(() => undefined);
-        throw new ApiError(response.status, 'PREVIEW_UNAVAILABLE', 'This preview is unavailable. Try loading it again.');
-      }
-      const preview = await response.blob();
-      if (preview.size < 1 || preview.size > maxBytes) throw invalid();
-      return preview;
+      return downloadPreview(media.id, variant, mime, signal, publicView ? entry.id : undefined);
     },
   };
 }

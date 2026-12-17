@@ -1,12 +1,13 @@
 import { configuredSessionApi } from './apiSession.ts';
 import { ApiError, apiObject, configuredApiOrigin, createApiTransport, type ApiRequest } from './apiTransport.ts';
 import { readRentalSelection, type RentalSelection } from './connectedBookingRequests.ts';
+import type { ListingPhoto } from './connectedPortfolio.ts';
 
 export type CatalogKind = 'gig' | 'rental';
 export type SavedKind = CatalogKind | 'artist';
 export type Target = { kind: SavedKind; targetId: string };
 export type CatalogItem = { kind: CatalogKind; targetId: string; title: string; provider: string; city: string;
-  priceMinor: number; rental: RentalSelection | null; ownerId?: string };
+  priceMinor: number; rental: RentalSelection | null; ownerId?: string; photos?: ListingPhoto[] };
 export type PublicCatalogFeed = { gigs: CatalogItem[]; rentals: CatalogItem[]; totals: { gigs: number; rentals: number } };
 export type SavedItem = Target & { title: string | null; available: boolean };
 
@@ -33,9 +34,21 @@ function catalogItem(kind: CatalogKind, value: unknown): CatalogItem {
       typeof priceMinor !== 'number' || !Number.isSafeInteger(priceMinor) || priceMinor < 1) throw invalid();
   return { kind, targetId: row.id, title: row.title, provider: provider.displayName, city: provider.city, priceMinor,
     rental: kind === 'rental' ? readRentalSelection(row) : null,
+    ...(row.photos !== undefined ? { photos: catalogPhotos(row.photos) } : {}),
     ...(kind === 'gig' && typeof row.ownerId === 'string' && uuid.test(row.ownerId) ? { ownerId: row.ownerId } : {}) };
 }
 
+function catalogPhotos(value: unknown): ListingPhoto[] {
+  if (!Array.isArray(value) || value.length > 5) throw invalid();
+  const photos = value.map(entry => {
+    const { itemId, assetId, caption } = apiObject(entry);
+    if (typeof itemId !== 'string' || !uuid.test(itemId) || typeof assetId !== 'string' || !uuid.test(assetId) ||
+        typeof caption !== 'string' || caption.length > 240) throw invalid();
+    return { itemId, assetId, caption };
+  });
+  if (new Set(photos.map(photo => photo.itemId)).size !== photos.length) throw invalid();
+  return photos;
+}
 function page<T>(value: unknown, parse: (item: unknown) => T) {
   const row = apiObject(value);
   if (!Array.isArray(row.items) ||

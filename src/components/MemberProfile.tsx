@@ -9,6 +9,7 @@ import { DashboardIntro } from './DashboardShell';
 import { Badge, Notice, Panel, requestDashboardNavigation, useDraftGuard } from './DashboardUI';
 import { useBackendAccount } from '../lib/BackendAccountContext';
 import ConnectedMemberProfile from './ConnectedMemberProfile';
+import ArtistProfilePicture from './ArtistProfilePicture';
 import ConnectedProviderProfile from './ConnectedProviderProfile';
 import type { ApiAccount } from '../lib/apiSession';
 
@@ -47,15 +48,22 @@ function DemoMemberProfile() {
   </div>;
 }
 
-export default function MemberProfile() {
+type ProfileSection = 'contact' | 'provider';
+type ArtistAvatar = { url?: string; refresh: () => void };
+
+export default function MemberProfile({ initialSection = 'contact', artistAvatar }: {
+  initialSection?: ProfileSection; artistAvatar?: ArtistAvatar;
+}) {
   const { connected, account } = useBackendAccount();
   if (!connected) return <DemoMemberProfile />;
   if (!account) return <Notice error>Sign in to load your profile.</Notice>;
-  return <ConnectedProfileTabs key={`${account.id}:${account.activeRole}`} account={account} />;
+  return <ConnectedProfileTabs key={`${account.id}:${account.activeRole}`} account={account} initialSection={initialSection} artistAvatar={artistAvatar} />;
 }
 
-function ConnectedProfileTabs({ account }: { account: ApiAccount }) {
-  const [section, setSection] = useState<'contact' | 'provider'>('contact');
+function ConnectedProfileTabs({ account, initialSection, artistAvatar }: {
+  account: ApiAccount; initialSection: ProfileSection; artistAvatar?: ArtistAvatar;
+}) {
+  const [section, setSection] = useState<ProfileSection>(initialSection);
   const kind = account.activeRole === 'artist' || account.activeRole === 'renter' ? account.activeRole : null;
   if (!kind) return <ConnectedMemberProfile account={account} />;
   return <>
@@ -67,6 +75,9 @@ function ConnectedProfileTabs({ account }: { account: ApiAccount }) {
         if (section !== 'provider') requestDashboardNavigation(() => setSection('provider'));
       }}>{kind === 'artist' ? 'Artist profile' : 'Equipment provider profile'}</button>
     </nav>
-    {section === 'contact' ? <ConnectedMemberProfile account={account} /> : <ConnectedProviderProfile kind={kind} account={account} />}
+    {section === 'contact' ? <>
+      {kind === 'artist' && artistAvatar && <ArtistProfilePicture {...artistAvatar} verified={account.emailVerified} />}
+      <ConnectedMemberProfile account={account} />
+    </> : <ConnectedProviderProfile kind={kind} account={account} />}
   </>;
 }

@@ -26,6 +26,8 @@ STAGELINK_DEV_API_UPSTREAM=http://127.0.0.1:4000
 
 Run `npm run dev` and open [localhost:8443](http://localhost:8443/). The local proxy keeps the frontend and API on the same browser origin for session cookies and serves only on loopback. [Local readiness](http://localhost:8443/api/v1/health/ready) should return JSON. The landing page shows **Log in** and uses real development accounts. The development stack uses its own PostgreSQL database and local email inbox. Vercel continues to use the Mac HTTPS relay configured in its deployment environment.
 
+For in-app Stripe test payments, add `VITE_STRIPE_TEST_PUBLISHABLE_KEY=pk_test_...` to `.env.development.local` using the publishable key from the same Stripe test workspace as the API. Restart Vite after saving the file. Keep the Stripe secret key and webhook signing secret in the backend environment.
+
 The frontend repository's default branch is `frontend`. Vite prints a network URL for each eligible interface it binds to. The number of network URLs can differ between machines. With the proxy above, use the local URL.
 
 ---

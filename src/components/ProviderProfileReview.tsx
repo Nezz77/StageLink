@@ -107,7 +107,9 @@ export default function ProviderProfileReview({ account, payout = false }: { acc
     <Notice>{notice}</Notice>
     <button className="btn-ghost" type="button" disabled={busy || loading} onClick={() => requestDashboardNavigation(() => { void load(); })}>Refresh submissions</button>
     {loading && <p role="status">Loading pending submissions…</p>}
-    {!loading && !error && !queue.length && <Empty title={payout ? 'No destinations awaiting review' : 'No profiles awaiting review'} />}
+    {!loading && !error && !queue.length && <Empty title={payout ? 'No destinations awaiting review' : 'No profiles awaiting review'}>
+      {payout ? null : 'Artist and equipment provider profiles appear here after the provider submits them for review.'}
+    </Empty>}
     {!loading && queue.length > 0 && <div className="mg-review-layout">
       <Panel title="Awaiting review">
         <div className="mg-case-list">{queue.map(item => <button key={key(item)} type="button" disabled={busy} aria-pressed={selection === key(item)} className={selection === key(item) ? 'selected' : ''} onClick={() => {

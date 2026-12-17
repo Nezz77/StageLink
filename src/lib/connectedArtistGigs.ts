@@ -8,10 +8,10 @@ export type GigTier = {
   durationMinutes: number; performers: number; basePriceMinor: number | null;
   included: string; excluded: string; addons: { id: string; title: string; priceMinor: number }[];
 };
-export type GigInput = { title: string; description: string; priceMinor: number; packages: GigTier[] };
+export type GigInput = { title: string; description: string; priceMinor: number; packages: GigTier[]; photoItemIds?: string[] };
 export type GigStatus = 'draft' | 'published' | 'paused' | 'archived';
 export type GigAction = 'publish' | 'pause' | 'archive';
-export type ArtistGig = GigInput & { id: string; revision: number; version: number; publishedVersion: number | null; status: GigStatus };
+export type ArtistGig = GigInput & { id: string; revision: number; version: number; publishedVersion: number | null; status: GigStatus; photoItemIds: string[] };
 export type WritingKind = 'bio' | 'gig';
 export type WritingFields = { artist_name: string; event_type: string } & ({ genres: string } | { performance: string });
 export type WritingSuggestion = { bio: string } | { title: string; description: string };
@@ -44,15 +44,17 @@ function parseTier(value: unknown, expected: GigTier['id']): GigTier {
 }
 
 function parseGig(value: unknown, ownerId: string): ArtistGig {
-  const { id: gigId, ownerId: owner, currency, title, description, priceMinor, packages, revision, version, publishedVersion, status } = apiObject(value);
+  const { id: gigId, ownerId: owner, currency, title, description, priceMinor, packages, revision, version, publishedVersion, status, photoItemIds = [] } = apiObject(value);
   if (!id(gigId) || owner !== ownerId || currency !== 'LKR' || !bounded(title, 1, 120) || !bounded(description, 1, 2000) ||
       !integer(priceMinor, 1, 100_000_000) || !integer(revision, 1) || !integer(version, 1, revision) ||
       (publishedVersion !== null && !integer(publishedVersion, 1, version)) ||
       (status !== 'draft' && status !== 'paused' && status !== 'published' && status !== 'archived') ||
       ((status === 'published' || status === 'paused') && publishedVersion === null) ||
-      !Array.isArray(packages) || (packages.length !== 0 && packages.length !== 3)) throw invalid();
+      !Array.isArray(packages) || (packages.length !== 0 && packages.length !== 3) ||
+      !Array.isArray(photoItemIds) || photoItemIds.length > 5 || !photoItemIds.every(id) ||
+      new Set(photoItemIds).size !== photoItemIds.length) throw invalid();
   return { id: gigId, title, description, priceMinor, revision, version, publishedVersion, status,
-    packages: packages.length ? gigTierIds.map((tier, index) => parseTier(packages[index], tier)) : [] };
+    packages: packages.length ? gigTierIds.map((tier, index) => parseTier(packages[index], tier)) : [], photoItemIds };
 }
 
 function parseWriting(value: unknown, kind: WritingKind): WritingJob {
@@ -87,6 +89,7 @@ export function makeArtistGigs(request: (path: string, options?: ApiRequest) => 
       const gig = parseGig(value, ownerId);
       if (current ? gig.id !== current.id || gig.revision <= current.revision || gig.status !== current.status
         : gig.status !== 'draft' || gig.publishedVersion !== null) throw invalid();
+      if (input.photoItemIds && input.photoItemIds.join(',') !== gig.photoItemIds.join(',')) throw invalid();
       return gig;
     },
     async transition(ownerId: string, gig: ArtistGig, action: GigAction, signal: AbortSignal) {

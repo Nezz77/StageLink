@@ -23,11 +23,13 @@ export type RentalDetails = {
   venueCapacity: number | null;
   specs: RentalSpecs;
   bundleItems: { listingId: string; quantity: number }[];
+  photoItemIds?: string[];
 };
 export type RentalListing = Omit<RentalDetails, 'bundleItems'> & {
   id: string; kind: RentalKind; status: RentalStatus; revision: number; version: number; publishedVersion: number | null;
   bundleItems: { listingId: string; quantity: number; title: string; version: number }[];
   depositPolicy: RentalDeposit;
+  photoItemIds: string[];
 };
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -71,6 +73,7 @@ function deposit(value: unknown): RentalDeposit {
 
 function listing(value: unknown): RentalListing {
   const row = apiObject(value);
+  const { photoItemIds = [] } = row;
   const category = rentalCategories.find(name => name === row.category);
   if (!isId(row.id) || !named(rentalKinds, row.kind) || !named(rentalStatuses, row.status) || row.currency !== 'LKR' ||
       !isText(row.title, 1, 120) || !isText(row.description, 1, 2000) || !category ||
@@ -79,7 +82,9 @@ function listing(value: unknown): RentalListing {
       !rate(row.dailyRateMinor) || (row.hourlyRateMinor !== null && !rate(row.hourlyRateMinor)) ||
       (row.weeklyRateMinor !== null && !rate(row.weeklyRateMinor)) || !integer(row.stockQuantity, 0, 100_000) ||
       (row.kind === 'venue' ? !integer(row.venueCapacity, 1, 100_000) : row.venueCapacity !== null) ||
-      !Array.isArray(row.bundleItems) || row.bundleItems.length > 12 || (row.kind === 'bundle') !== (row.bundleItems.length > 0)) throw invalid();
+      !Array.isArray(row.bundleItems) || row.bundleItems.length > 12 || (row.kind === 'bundle') !== (row.bundleItems.length > 0) ||
+      !Array.isArray(photoItemIds) || photoItemIds.length > 5 || !photoItemIds.every(isId) ||
+      new Set(photoItemIds).size !== photoItemIds.length) throw invalid();
   const bundleItems = row.bundleItems.map((value: unknown) => {
     const item = apiObject(value);
     if (!isId(item.listingId) || !isText(item.title, 1, 120) || !integer(item.version, 1, maxRevision) ||
@@ -91,7 +96,7 @@ function listing(value: unknown): RentalListing {
     id: row.id, kind: row.kind, status: row.status, revision: row.revision, version: row.version, publishedVersion: row.publishedVersion,
     title: row.title, description: row.description, category, stockQuantity: row.stockQuantity, dailyRateMinor: row.dailyRateMinor,
     hourlyRateMinor: row.hourlyRateMinor, weeklyRateMinor: row.weeklyRateMinor, venueCapacity: row.venueCapacity as number | null,
-    bundleItems, specs: specs(row.specs), depositPolicy: deposit(row.depositPolicy),
+    bundleItems, specs: specs(row.specs), depositPolicy: deposit(row.depositPolicy), photoItemIds,
   };
 }
 
@@ -153,10 +158,13 @@ export function makeConnectedRentals(request: (path: string, options?: ApiReques
     async create(kind: RentalKind, details: RentalDetails, signal: AbortSignal) {
       const result = listing(await request(base, { method: 'POST', body: { ...details, kind }, signal }));
       if (result.kind !== kind || result.status !== 'draft' || result.publishedVersion !== null) throw invalid();
+      if (details.photoItemIds && details.photoItemIds.join(',') !== result.photoItemIds.join(',')) throw invalid();
       return result;
     },
-    save(current: RentalListing, details: RentalDetails, signal: AbortSignal) {
-      return mutate(current, '', 'PATCH', details, signal);
+    async save(current: RentalListing, details: RentalDetails, signal: AbortSignal) {
+      const result = await mutate(current, '', 'PATCH', details, signal);
+      if (details.photoItemIds && details.photoItemIds.join(',') !== result.photoItemIds.join(',')) throw invalid();
+      return result;
     },
     setDeposit(current: RentalListing, policy: RentalDeposit, signal: AbortSignal) {
       return mutate(current, '/deposit-policy', 'PUT', { depositPolicy: deposit(policy) }, signal);

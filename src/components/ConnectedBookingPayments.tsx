@@ -1,19 +1,14 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   canCheckCheckout, checkoutReasons, gateways, loadBookingPayments, openSandboxCheckout, paymentOrderOptions,
-  paymentCurrencies, paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment, type Gateway, type PayHereBilling,
-  type PaymentOrderOption, type StripeCharge,
+  paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment, type Gateway, type PayHereBilling,
+  type PaymentOrderOption,
 } from '../lib/connectedBookingPayments';
 import { useBackendAccount } from '../lib/BackendAccountContext';
-import { ApiError } from '../lib/apiTransport';
+import StripeCheckoutReview from './StripeCheckoutReview';
 
 const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', currencyDisplay: 'code' });
 const time = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' });
-
-function formatCharge(charge: StripeCharge) {
-  return new Intl.NumberFormat('en-LK', { style: 'currency', currency: charge.currency, currencyDisplay: 'code' })
-    .format(charge.amountMinor / 100);
-}
 
 function PaymentRow({ order, onCheckout, disabled }: {
   order: BookingPayment; onCheckout: (order: BookingPayment, gateway: Gateway) => void; disabled: boolean;
@@ -73,62 +68,9 @@ function PayHereForm({ order, busy, onCancel, onSubmit }: {
   </form>;
 }
 
-function StripeCurrencyForm({ order, busy, onCancel, onSubmit }: {
-  order: BookingPayment; busy: boolean; onCancel: () => void; onSubmit: (charge?: StripeCharge) => void;
+export default function ConnectedBookingPayments({ bookingId, completionReportedAt, onPaymentSettled }: {
+  bookingId: string; completionReportedAt?: string | null; onPaymentSettled?: () => void;
 }) {
-  const heading = useId();
-  const title = useRef<HTMLHeadingElement>(null);
-  const [quote, setQuote] = useState<{
-    options: StripeCharge[]; rateUpdatedAt: string | null; legacy?: true;
-  } | null>(null);
-  const [currency, setCurrency] = useState<string>('LKR');
-  const [error, setError] = useState(false);
-  useEffect(() => { title.current?.focus(); }, []);
-  useEffect(() => {
-    if (!sandboxCheckout) return;
-    const controller = new AbortController();
-    sandboxCheckout.stripeCurrencies(order, controller.signal).then(result => {
-      if (controller.signal.aborted) return;
-      const available = result ?? {
-        options: [{ currency: 'LKR' as const, amountMinor: order.amountMinor }], rateUpdatedAt: null, legacy: true as const,
-      };
-      setQuote(available);
-      setCurrency(available.options.find(option => option.currency === 'LKR')?.currency ?? available.options[0]!.currency);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, [order]);
-  const selected = quote?.options.find(option => option.currency === currency);
-  const hasForeignCurrency = quote?.options.some(option => option.currency !== 'LKR');
-  return <form className="sl-checkout-billing" aria-labelledby={heading} onSubmit={event => {
-    event.preventDefault();
-    if (selected && !busy) onSubmit(quote?.legacy ? undefined : selected);
-  }}>
-    <h4 id={heading} ref={title} tabIndex={-1}>Stripe checkout currency</h4>
-    <p>{paymentPurposes[order.purpose]} · {money.format(order.amountMinor / 100)}</p>
-    {error ? <p role="alert">Currency options could not be loaded. Close checkout and try again.</p>
-      : !quote && <p role="status">Checking payment currencies…</p>}
-    {quote && selected && <>
-      {quote.options.length > 1 && <label className="mg-field">Payment currency
-        <select value={currency} disabled={busy} onChange={event => setCurrency(event.target.value)}>
-          {quote.options.map(option => <option key={option.currency} value={option.currency}>
-            {paymentCurrencies[option.currency]} ({option.currency})
-          </option>)}
-        </select>
-      </label>}
-      <p role="status">Amount charged in Stripe test mode · <strong>{formatCharge(selected)}</strong></p>
-      {hasForeignCurrency && <p>
-        <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates By Exchange Rate API</a>
-        {quote.rateUpdatedAt && <> · <time dateTime={quote.rateUpdatedAt}>{time.format(new Date(quote.rateUpdatedAt))} (Sri Lanka time)</time></>}
-      </p>}
-    </>}
-    <div className="sl-checkout-controls">
-      <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-      <button type="submit" className="btn-primary" disabled={busy || !selected}>Open Stripe sandbox</button>
-    </div>
-  </form>;
-}
-
-export default function ConnectedBookingPayments({ bookingId, completionReportedAt }: { bookingId: string; completionReportedAt?: string | null }) {
   const heading = useId();
   const { account } = useBackendAccount();
   const [orders, setOrders] = useState<BookingPayment[] | null>(null);
@@ -139,7 +81,6 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
   const [attempt, setAttempt] = useState(0);
   const [payHereOrder, setPayHereOrder] = useState<BookingPayment | null>(null);
   const [stripeOrder, setStripeOrder] = useState<BookingPayment | null>(null);
-  const [stripeQuoteVersion, setStripeQuoteVersion] = useState(0);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [creating, setCreating] = useState<PaymentOrderOption['purpose'] | null>(null);
@@ -213,23 +154,18 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
     }
   }
 
-  async function start(order: BookingPayment, gateway: Gateway, billing?: PayHereBilling, charge?: StripeCharge) {
+  async function startPayHere(order: BookingPayment, billing: PayHereBilling) {
     if (!sandboxCheckout || checkoutRequest.current) return;
     const controller = new AbortController();
     checkoutRequest.current = controller;
     setStarting(true);
     setStartError(null);
     try {
-      const launch = await sandboxCheckout.start(order, gateway, billing, window.location.origin, controller.signal, charge);
+      const launch = await sandboxCheckout.start(order, 'payhere', billing, window.location.origin, controller.signal);
       if (!controller.signal.aborted) openSandboxCheckout(launch);
-    } catch (error) {
+    } catch {
       if (!controller.signal.aborted) {
-        if (gateway === 'stripe' && error instanceof ApiError && error.status === 409) {
-          setStartError('The checkout details changed. Review the current amount before continuing.');
-          setStripeQuoteVersion(version => version + 1);
-        } else {
-          setStartError('Sandbox checkout could not open. Refresh payment options or try again.');
-        }
+        setStartError('Sandbox checkout could not open. Refresh payment options or try again.');
         setStarting(false);
         checkoutRequest.current = null;
       }
@@ -250,6 +186,11 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
     requestAnimationFrame(() => checkoutTrigger.current?.focus());
   }
 
+  const refreshAfterStripe = useCallback(() => {
+    setAttempt(value => value + 1);
+    onPaymentSettled?.();
+  }, [onPaymentSettled]);
+
   const due = orders && options?.filter(option => !orders.some(order => order.purpose === option.purpose));
   const checkingDue = options === null && !optionsFailed;
   const checkoutOpen = Boolean(stripeOrder || payHereOrder);
@@ -262,13 +203,13 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
         Refresh payment options
       </button>
     </div>
-    {starting && <p role="status">Opening sandbox checkout…</p>}
-    {startError && <p role="alert">{startError}</p>}
+    {starting && !stripeOrder && <p role="status">Opening sandbox checkout…</p>}
+    {startError && !stripeOrder && <p role="alert">{startError}</p>}
     {createStatus && <p role={createStatus.failed ? 'alert' : 'status'}>{createStatus.message}</p>}
     {payHereOrder && <PayHereForm order={payHereOrder} busy={starting} onCancel={closeBilling}
-      onSubmit={billing => void start(payHereOrder, 'payhere', billing)} />}
-    {stripeOrder && <StripeCurrencyForm key={stripeOrder.id + ':' + stripeQuoteVersion} order={stripeOrder} busy={starting} onCancel={closeBilling}
-      onSubmit={charge => void start(stripeOrder, 'stripe', undefined, charge)} />}
+      onSubmit={billing => void startPayHere(payHereOrder, billing)} />}
+    {stripeOrder && <StripeCheckoutReview key={stripeOrder.id} order={stripeOrder} email={account?.email}
+      onCancel={closeBilling} onPaymentSettled={refreshAfterStripe} />}
     {loading ? <p role="status">Loading payment information…</p>
       : failed ? <p role="alert">Payment information could not be loaded. Refresh to retry.</p>
         : orders?.length ? <ul className="sl-payment-orders">{orders.map(order => <PaymentRow key={order.id} order={order}

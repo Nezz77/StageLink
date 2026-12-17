@@ -13,6 +13,7 @@ import { serviceIdFor } from '../lib/catalog';
 import { money } from '../lib/booking';
 import { marketAction } from './Marketplace';
 import { requestDashboardNavigation, useDraftGuard } from './DashboardUI';
+import type { ListingPhoto } from '../lib/connectedPortfolio';
 
 export interface CollectionListing {
   id: number | string;
@@ -20,6 +21,7 @@ export interface CollectionListing {
   name: string;
   description: string;
   images: string[];
+  portfolioPhotos?: ListingPhoto[];
   type: 'artist' | 'equipment';
   example?: boolean;
 }
