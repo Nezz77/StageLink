@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  canCheckCheckout, checkoutReasons, gateways, loadBookingPayments, openSandboxCheckout, paymentOrderOptions,
-  paymentPurposes, paymentStatuses, sandboxCheckout, type BookingPayment, type Gateway, type PayHereBilling,
+  canCheckCheckout, checkoutReasons, gateways, loadBookingPayments, paymentOrderOptions,
+  paymentPurposes, paymentStatuses, type BookingPayment,
   type PaymentOrderOption,
 } from '../lib/connectedBookingPayments';
 import { useBackendAccount } from '../lib/BackendAccountContext';
@@ -11,7 +11,7 @@ const money = new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR
 const time = new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' });
 
 function PaymentRow({ order, onCheckout, disabled }: {
-  order: BookingPayment; onCheckout: (order: BookingPayment, gateway: Gateway) => void; disabled: boolean;
+  order: BookingPayment; onCheckout: (order: BookingPayment) => void; disabled: boolean;
 }) {
   return <li className="sl-payment-order">
     <div className="sl-payment-order-summary">
@@ -21,51 +21,19 @@ function PaymentRow({ order, onCheckout, disabled }: {
     {order.options ? <>
       {order.options.selectedGateway && <p>Selected provider · {gateways[order.options.selectedGateway]}</p>}
       <ul className="sl-payment-gateways" aria-label="Sandbox checkout providers">
-        {order.options.gateways.map(option => <li key={option.gateway}>
+        {order.options.gateways.filter(option => option.gateway === 'stripe').map(option => <li key={option.gateway}>
           <strong>{gateways[option.gateway]}</strong>
           <span>{option.available ? 'Available in sandbox' : 'Unavailable'}</span>
           {option.expiresAt && <p>Attempt expiry · <time dateTime={option.expiresAt}>{time.format(new Date(option.expiresAt))} (Sri Lanka time)</time></p>}
           {!option.available && <ul>{option.reasons.map(reason => <li key={reason}>{checkoutReasons[reason]}</li>)}</ul>}
           {option.available && <button type="button" className="btn-ghost sl-checkout-start" disabled={disabled}
-            onClick={() => onCheckout(order, option.gateway)}>
+            onClick={() => onCheckout(order)}>
             {order.options?.selectedGateway === option.gateway ? 'Resume' : 'Continue with'} {gateways[option.gateway]}
           </button>}
         </li>)}
       </ul>
     </> : canCheckCheckout(order) && <p role="status">Checkout availability could not be checked. Refresh to retry.</p>}
   </li>;
-}
-
-function PayHereForm({ order, busy, onCancel, onSubmit }: {
-  order: BookingPayment; busy: boolean; onCancel: () => void; onSubmit: (billing: PayHereBilling) => void;
-}) {
-  const heading = useId();
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const value = (name: keyof PayHereBilling) => String(fields.get(name) ?? '').trim();
-    onSubmit({
-      firstName: value('firstName'), lastName: value('lastName'), phone: value('phone'),
-      address: value('address'), city: value('city'), country: value('country'),
-    });
-  }
-  return <form className="sl-checkout-billing" onSubmit={submit} aria-labelledby={heading}>
-    <h4 id={heading}>PayHere billing details</h4>
-    <p>{paymentPurposes[order.purpose]} · {money.format(order.amountMinor / 100)}</p>
-    <p>Enter your billing details, then use PayHere’s sandbox page for test card entry.</p>
-    <fieldset disabled={busy}>
-      <label className="mg-field">First name<input name="firstName" autoComplete="given-name" autoFocus maxLength={60} required /></label>
-      <label className="mg-field">Last name<input name="lastName" autoComplete="family-name" maxLength={60} required /></label>
-      <label className="mg-field">Phone<input name="phone" type="tel" autoComplete="tel" minLength={7} maxLength={27} required /></label>
-      <label className="mg-field">Billing address<input name="address" autoComplete="street-address" maxLength={200} required /></label>
-      <label className="mg-field">City<input name="city" autoComplete="address-level2" maxLength={100} required /></label>
-      <label className="mg-field">Country<input name="country" autoComplete="country-name" minLength={2} maxLength={80} required /></label>
-    </fieldset>
-    <div className="sl-checkout-controls">
-      <button type="button" className="btn-ghost" disabled={busy} onClick={onCancel}>Cancel</button>
-      <button type="submit" className="btn-primary" disabled={busy}>Open PayHere sandbox</button>
-    </div>
-  </form>;
 }
 
 export default function ConnectedBookingPayments({ bookingId, completionReportedAt, onPaymentSettled }: {
@@ -79,30 +47,20 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [payHereOrder, setPayHereOrder] = useState<BookingPayment | null>(null);
   const [stripeOrder, setStripeOrder] = useState<BookingPayment | null>(null);
-  const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState<string | null>(null);
   const [creating, setCreating] = useState<PaymentOrderOption['purpose'] | null>(null);
   const [createStatus, setCreateStatus] = useState<{ message: string; failed: boolean } | null>(null);
   const orderRequest = useRef<AbortController | null>(null);
-  const checkoutRequest = useRef<AbortController | null>(null);
   const checkoutTrigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const restored = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      checkoutRequest.current?.abort();
-      checkoutRequest.current = null;
-      setStarting(false);
-      setPayHereOrder(null);
       setStripeOrder(null);
-      setStartError(null);
       setAttempt(value => value + 1);
     };
     window.addEventListener('pageshow', restored);
     return () => {
       window.removeEventListener('pageshow', restored);
-      checkoutRequest.current?.abort();
       orderRequest.current?.abort();
     };
   }, []);
@@ -154,35 +112,13 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
     }
   }
 
-  async function startPayHere(order: BookingPayment, billing: PayHereBilling) {
-    if (!sandboxCheckout || checkoutRequest.current) return;
-    const controller = new AbortController();
-    checkoutRequest.current = controller;
-    setStarting(true);
-    setStartError(null);
-    try {
-      const launch = await sandboxCheckout.start(order, 'payhere', billing, window.location.origin, controller.signal);
-      if (!controller.signal.aborted) openSandboxCheckout(launch);
-    } catch {
-      if (!controller.signal.aborted) {
-        setStartError('Sandbox checkout could not open. Refresh payment options or try again.');
-        setStarting(false);
-        checkoutRequest.current = null;
-      }
-    }
-  }
-
-  function choose(order: BookingPayment, gateway: Gateway) {
-    setStartError(null);
+  function choose(order: BookingPayment) {
     checkoutTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (gateway === 'stripe') setStripeOrder(order);
-    else setPayHereOrder(order);
+    setStripeOrder(order);
   }
 
   function closeBilling() {
-    setPayHereOrder(null);
     setStripeOrder(null);
-    setStartError(null);
     requestAnimationFrame(() => checkoutTrigger.current?.focus());
   }
 
@@ -193,27 +129,23 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
 
   const due = orders && options?.filter(option => !orders.some(order => order.purpose === option.purpose));
   const checkingDue = options === null && !optionsFailed;
-  const checkoutOpen = Boolean(stripeOrder || payHereOrder);
+  const checkoutOpen = Boolean(stripeOrder);
   return <section className="sl-booking-payments" aria-labelledby={heading} aria-busy={loading || creating !== null}>
     <div className="sl-payment-heading">
       <h3 id={heading}>Payment orders</h3>
-      <button type="button" className="btn-ghost" disabled={loading || starting || creating !== null} onClick={() => {
-        setPayHereOrder(null); setStripeOrder(null); setStartError(null); setCreateStatus(null); setAttempt(value => value + 1);
+      <button type="button" className="btn-ghost" disabled={loading || creating !== null} onClick={() => {
+        setStripeOrder(null); setCreateStatus(null); setAttempt(value => value + 1);
       }}>
         Refresh payment options
       </button>
     </div>
-    {starting && !stripeOrder && <p role="status">Opening sandbox checkout…</p>}
-    {startError && !stripeOrder && <p role="alert">{startError}</p>}
     {createStatus && <p role={createStatus.failed ? 'alert' : 'status'}>{createStatus.message}</p>}
-    {payHereOrder && <PayHereForm order={payHereOrder} busy={starting} onCancel={closeBilling}
-      onSubmit={billing => void startPayHere(payHereOrder, billing)} />}
     {stripeOrder && <StripeCheckoutReview key={stripeOrder.id} order={stripeOrder} email={account?.email}
       onCancel={closeBilling} onPaymentSettled={refreshAfterStripe} />}
     {loading ? <p role="status">Loading payment information…</p>
       : failed ? <p role="alert">Payment information could not be loaded. Refresh to retry.</p>
         : orders?.length ? <ul className="sl-payment-orders">{orders.map(order => <PaymentRow key={order.id} order={order}
-          onCheckout={choose} disabled={starting || checkoutOpen || creating !== null} />)}</ul>
+          onCheckout={choose} disabled={checkoutOpen || creating !== null} />)}</ul>
           : !checkingDue && !optionsFailed && !due?.length && <p>No payment orders for this booking yet.</p>}
     {!loading && checkingDue && <p role="status">Checking amounts due…</p>}
     {!loading && optionsFailed && <p role="alert">Amounts due could not be checked. Refresh payment options to retry.</p>}
@@ -223,7 +155,7 @@ export default function ConnectedBookingPayments({ bookingId, completionReported
       <ul className="sl-payment-orders">{due?.map(option => <li key={option.purpose} className="sl-payment-order sl-payment-order-summary">
         <div><strong>{paymentPurposes[option.purpose]}</strong><p>{money.format(option.amountMinor / 100)}</p></div>
         <button type="button" className="btn-ghost sl-checkout-start" aria-label={'Prepare ' + paymentPurposes[option.purpose].toLowerCase()}
-          disabled={!account?.emailVerified || creating !== null || starting || checkoutOpen}
+          disabled={!account?.emailVerified || creating !== null || checkoutOpen}
           onClick={() => void prepare(option)}>{creating === option.purpose ? 'Preparing…' : 'Prepare order'}</button>
       </li>)}</ul>
     </section>}
